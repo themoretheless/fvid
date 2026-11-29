@@ -2023,9 +2023,11 @@ unsafe fn mdct_backward_pre_rotation_neon(
             let f1 = vld1q_f32(in_ptr.add(2 * i + 4));
             let x1_v = vuzpq_f32(f0, f1).0;
 
-            let g0 = vld1q_f32(in_ptr.add(n2 - 7 - 2 * i));
-            let g1 = vld1q_f32(in_ptr.add(n2 - 3 - 2 * i));
-            let x2_raw = vuzpq_f32(g0, g1).0;
+            // Odd lanes of [n2-8-2i, n2-2i) are n2-7, n2-5, n2-3, n2-1 (-2i):
+            // the last load ends exactly at input[n2 - 1].
+            let g0 = vld1q_f32(in_ptr.add(n2 - 8 - 2 * i));
+            let g1 = vld1q_f32(in_ptr.add(n2 - 4 - 2 * i));
+            let x2_raw = vuzpq_f32(g0, g1).1;
             let x2_rev = vrev64q_f32(x2_raw);
             let x2_v = vextq_f32(x2_rev, x2_rev, 2);
 
