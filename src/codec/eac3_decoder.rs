@@ -1509,6 +1509,9 @@ impl Eac3Decoder {
         let mut decoded = 0usize;
         let mut skipped = 0usize;
         while offset < data.len() {
+            if decoded + skipped == crate::codec::ac3_decoder::MAX_PACKET_SYNCFRAMES {
+                return Err(invalid("E-AC-3 packet holds too many syncframes"));
+            }
             let canonical=crate::codec::ac3_decoder::dolby_frame(&data[offset..])?;let raw=canonical.as_ref();
             if dependent.is_none() && let Some(size)=skipped_programme_bytes(raw,self.programme_id)? {
                 offset+=size;
@@ -2325,6 +2328,23 @@ mod tests {
     /// AC-3's own 2/0 stream, which shares the syncword and nothing else: reading it
     /// as Annex E must say so rather than invent a geometry.
     const AC3: &[u8] = include_bytes!("../../tests/fixtures/audio/ac3-stereo.ac3");
+
+    /// A packet of more frames than any stream carries is refused before its
+    /// frames, damaged or not, are turned into their length of PCM.
+    #[test]
+    fn a_packet_of_too_many_syncframes_is_refused() {
+        let limit = crate::codec::ac3_decoder::MAX_PACKET_SYNCFRAMES;
+        let first = walk(STEREO)[0].frame_bytes;
+        let mut frame = STEREO[..first].to_vec();
+        *frame.last_mut().unwrap() ^= 0xFF;
+        let mut decoder = Eac3Decoder::new(&[], 48_000, 2).expect("opens");
+        assert!(decoder.decode_mode(&frame.repeat(limit), 0, None).is_ok());
+        let error = match decoder.decode_mode(&frame.repeat(limit + 1), 0, None) {
+            Err(error) => error,
+            Ok(_) => panic!("one frame past the limit is not decoded"),
+        };
+        assert!(error.to_string().contains("too many syncframes"), "{error}");
+    }
 
     /// Walk a whole elementary stream frame by frame, the way a bare-file reader will.
     fn walk(bytes: &[u8]) -> Vec<Frame> {

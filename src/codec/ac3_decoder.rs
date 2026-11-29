@@ -87,6 +87,11 @@ const SEGMENTS: usize = 8;
 const BLOCKS: usize = 6;
 /// Samples one audio block contributes per channel.
 pub(crate) const SAMPLES: usize = 256;
+/// Most syncframes one packet may carry. Six one-block frames for each of eight
+/// programmes and their eight dependent substreams is 432; anything past this is a
+/// packet built to make a decoder allocate, since a muted frame still costs its full
+/// length of silence however few bytes it occupies.
+pub(crate) const MAX_PACKET_SYNCFRAMES: usize = 512;
 /// Samples the encoder put in front of the sound, which the first block therefore
 /// carries as padding: a decoder that hands them out plays the whole track some
 /// milliseconds behind the picture every other player shows. The count is the same
@@ -1845,6 +1850,9 @@ impl Ac3Decoder {
         let mut offset = 0usize;
         let mut decoded = 0usize;
         while offset < data.len() {
+            if decoded == MAX_PACKET_SYNCFRAMES {
+                return Err(invalid("AC-3 packet holds too many syncframes"));
+            }
             let canonical=dolby_frame(&data[offset..])?;let raw=canonical.as_ref();
             let mut bits = Bits::new(raw);
             let Some(header) = Header::read(&mut bits) else {
@@ -3141,6 +3149,24 @@ mod tests {
         );
         let (rms, _) = level(&samples, 0, 2);
         assert!(rms > 0.1, "the first frame is not: {rms}");
+    }
+
+    /// A packet of more frames than any stream carries is refused before its
+    /// frames, damaged or not, are turned into their length of PCM.
+    #[test]
+    fn a_packet_of_too_many_syncframes_is_refused() {
+        let mut frame = STEREO[..768].to_vec();
+        *frame.last_mut().unwrap() ^= 0xFF;
+        let mut decoder = Ac3Decoder::new(&[], 48_000, 2).expect("the track opens");
+        let full = frame.repeat(MAX_PACKET_SYNCFRAMES);
+        let packet = decoder.decode_encoded(&full, 0, 0).expect("the limit itself decodes");
+        assert!(packet.is_some());
+        let over = frame.repeat(MAX_PACKET_SYNCFRAMES + 1);
+        let error = match decoder.decode_encoded(&over, 0, 0) {
+            Err(error) => error,
+            Ok(_) => panic!("one frame past the limit is not decoded"),
+        };
+        assert!(error.to_string().contains("too many syncframes"), "{error}");
     }
 
     /// Bytes with no syncword are not a silent track: the packet is refused, which is
