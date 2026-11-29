@@ -1107,9 +1107,17 @@ impl Player {
             let Some(receiver) = &self.opening else {
                 return;
             };
-            let Ok(progress) = receiver.try_recv() else {
-                ctx.request_repaint_after(Duration::from_millis(16));
-                return;
+            let progress = match receiver.try_recv() {
+                Ok(progress) => progress,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(16));
+                    return;
+                }
+                // The open worker always ends with `Ready`; a closed channel
+                // without one means it panicked. Do not wait on it forever.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    OpenProgress::Ready(Err(crate::invalid("opening the file failed unexpectedly")))
+                }
             };
             match progress {
                 OpenProgress::Stage(stage) => self.opening_stage = stage,

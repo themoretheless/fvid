@@ -298,6 +298,8 @@ pub struct Playback {
     /// and a display of the buffer has to say something between the two ends.
     filled: Arc<AtomicUsize>,
     generation: u64,
+    /// Set once the loss of both worker threads has been reported.
+    stopped: std::cell::Cell<bool>,
     decoder: Option<thread::JoinHandle<()>>,
     converter: Option<thread::JoinHandle<()>>,
 }
@@ -414,6 +416,7 @@ impl Playback {
             depth,
             filled,
             generation: 0,
+            stopped: std::cell::Cell::new(false),
             decoder: Some(decoder),
             converter: Some(converter),
         }
@@ -474,7 +477,17 @@ impl Playback {
     /// Take the next event, counting it out of the queue the fill display reads.
     pub fn poll(&self) -> Option<Event> {
         loop {
-            let (generation, event) = self.events.try_recv().ok()?;
+            let (generation, event) = match self.events.try_recv() {
+                Ok(item) => item,
+                Err(TryRecvError::Empty) => return None,
+                // Workers leave only on Stop, which this handle sends from Drop.
+                // A closed channel while it is still polled means they panicked:
+                // say so once instead of waiting for pictures that cannot come.
+                Err(TryRecvError::Disconnected) => {
+                    return (!self.stopped.replace(true))
+                        .then(|| Event::Error("video playback worker stopped unexpectedly".into()));
+                }
+            };
             let _ = self
                 .filled
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {

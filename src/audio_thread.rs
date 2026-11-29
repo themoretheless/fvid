@@ -74,6 +74,8 @@ pub struct AudioPlayback {
     generation: u64,
     pending_position: Option<(u64, Duration)>,
     navigation_request: u64,
+    /// Set once the loss of the worker thread has been reported.
+    stopped: std::cell::Cell<bool>,
     thread: Option<thread::JoinHandle<()>>,
     position: Arc<Mutex<Duration>>,
     navigation_generation: Arc<AtomicU64>,
@@ -176,6 +178,7 @@ impl AudioPlayback {
             generation: 0,
             pending_position: None,
             navigation_request: 0,
+            stopped: std::cell::Cell::new(false),
             navigation_generation,
             thread: Some(thread),
             position,
@@ -234,7 +237,15 @@ impl AudioPlayback {
 
     /// Poll for the next audio event without blocking.
     pub fn poll(&self) -> Option<AudioEvent> {
-        self.events.try_recv().ok()
+        match self.events.try_recv() {
+            Ok(event) => Some(event),
+            Err(TryRecvError::Empty) => None,
+            // The worker leaves on Stop (sent from Drop) or after reporting why it
+            // could not start. A closed channel with nothing queued is a worker
+            // that died: report it once so the picture is not held on its clock.
+            Err(TryRecvError::Disconnected) => (!self.stopped.replace(true))
+                .then(|| AudioEvent::Error("audio playback worker stopped unexpectedly".into())),
+        }
     }
 
     /// Current audio playback position (for A/V sync).
@@ -1866,7 +1877,7 @@ mod exact_seek_clock_regressions {
         assert_eq!(packet.pts,9_000_000_000_001_000_000);
         let (commands,received)=sync_channel(QUEUE);
         let (_,events)=sync_channel(QUEUE);
-        let mut playback=AudioPlayback{commands,events,generation:0,pending_position:None,navigation_generation:Default::default(),navigation_request:0,thread:None,
+        let mut playback=AudioPlayback{commands,events,generation:0,stopped:Default::default(),pending_position:None,navigation_generation:Default::default(),navigation_request:0,thread:None,
             position:Arc::new(Mutex::new(Duration::ZERO)),timescale:source.timescale(),duration:Arc::new(Mutex::new(None))};
         for (target,expected) in [
             (Duration::new(9_000_000_000,1_000_000),packet.pts),
@@ -2040,7 +2051,7 @@ mod sample_seek_clock_regressions {
     fn inverse_seek_recovers_floored_sample_boundaries_and_keeps_other_targets_floored() {
         for scale in [8000u32,44100,48000,1_000_000_000] {
             let (commands,received)=sync_channel(QUEUE);let (_,events)=sync_channel(QUEUE);
-            let mut playback=AudioPlayback{commands,events,generation:0,pending_position:None,navigation_generation:Default::default(),navigation_request:0,thread:None,position:Arc::new(Mutex::new(Duration::ZERO)),timescale:scale,duration:Arc::new(Mutex::new(None))};
+            let mut playback=AudioPlayback{commands,events,generation:0,stopped:Default::default(),pending_position:None,navigation_generation:Default::default(),navigation_request:0,thread:None,position:Arc::new(Mutex::new(Duration::ZERO)),timescale:scale,duration:Arc::new(Mutex::new(None))};
             for tick in [0u64,1,2,7,2816,12032,9_000_000_000_000_000_000,i64::MAX as u64] {
                 let rate=u64::from(scale);let target=Duration::new(tick/rate,((tick%rate)*1_000_000_000/rate) as u32);
                 playback.seek(target);match received.try_recv().unwrap(){Command::SeekTime(at)=>{assert_eq!(at,target);assert_eq!(Clock(scale).seek_time(at),tick as i64,"rate{scale} tick{tick}")},_=>panic!("seek command")}
@@ -2059,3 +2070,47 @@ mod seek_resume_regressions;
 #[cfg(test)]
 #[path = "playback/audio/ep1_worker_tests.rs"]
 mod ep1_worker_tests;
+
+#[cfg(test)]
+mod worker_loss_regressions {
+    use super::*;
+    use crate::audio::{AudioError, AudioPacket, AudioSpec};
+
+    struct Panicking;
+    impl AudioBackend for Panicking {
+        fn start(&mut self, _: AudioSpec) -> Result<(), AudioError> { Ok(()) }
+        fn push(&mut self, _: AudioPacket) -> Result<(), AudioError> { panic!("injected backend panic") }
+        fn position(&self) -> Duration { Duration::ZERO }
+        fn flush(&mut self, _: Duration) -> Result<(), AudioError> { Ok(()) }
+        fn pause(&mut self) -> Result<(), AudioError> { Ok(()) }
+        fn resume(&mut self) -> Result<(), AudioError> { Ok(()) }
+        fn stop(&mut self) -> Result<(), AudioError> { Ok(()) }
+        fn drain_status(&self) -> Result<bool, AudioError> { Ok(false) }
+    }
+
+    /// A worker that dies sends no event of its own. The handle has to say so,
+    /// once, or the player holds the picture on a clock that will never move.
+    #[test]
+    fn a_dead_worker_is_reported_once_instead_of_looking_idle() {
+        let media = include_bytes!("../tests/fixtures/playback-errors/audio-pause-failure/clock.mkv");
+        let source = crate::playback_webm_audio::WebmAudioReader::open(
+            std::io::Cursor::new(media.as_slice()),
+            Default::default(),
+        )
+        .unwrap();
+        let playback = AudioPlayback::start(Box::new(source), || Box::new(Panicking));
+        playback.play();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let error = loop {
+            match playback.poll() {
+                Some(AudioEvent::Error(error)) => break error,
+                Some(AudioEvent::Ended(_)) => panic!("a dead worker is not the end of the track"),
+                _ => {}
+            }
+            assert!(std::time::Instant::now() < deadline, "the dead worker was never reported");
+            thread::sleep(Duration::from_millis(1));
+        };
+        assert!(error.contains("stopped unexpectedly"), "{error}");
+        assert!(playback.poll().is_none(), "the loss is reported once");
+    }
+}
