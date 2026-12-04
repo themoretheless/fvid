@@ -12,6 +12,7 @@ size_t fvid_camera_error(uint8_t *output, size_t capacity);
 // Zero means duration unknown. Serialized with other source operations.
 uint64_t fvid_camera_duration(const FVidCameraSource *source);
 FVidCameraSize fvid_camera_size(const FVidCameraSource *source);
+int32_t fvid_camera_set_loop(FVidCameraSource *source, uint32_t enabled);
 // 1 = copied, -1 = error (close/reopen). Output must have width*height*4 bytes.
 int32_t fvid_camera_frame(FVidCameraSource *source, uint64_t media_ns, uint64_t host_ns,
                          uint64_t sequence, uint8_t *output, size_t length);

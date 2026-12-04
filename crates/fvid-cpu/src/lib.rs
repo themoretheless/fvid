@@ -5,6 +5,7 @@
 
 pub mod opus_simd;
 pub mod parallel;
+pub mod pcm_layout;
 pub use parallel::{Scope, ScopedJoinHandle, par_chunks_mut, parallelism, scope, span_workers};
 
 /// Reverse `width` pixels of `step` bytes each in `row` (in-place).
@@ -558,7 +559,7 @@ unsafe fn hflip_plane_copy_avx2(
 /// AVX2 on x86/x86_64 when available, scalar elsewhere (bit-identical), so callers get one definition to test against.
 pub fn interp8_vertical(rows: [&[i32]; 8], coef: &[i32; 8], max: i32, out: &mut [u16]) {
     let n = out.len();
-    debug_assert!(rows.iter().all(|r| r.len() >= n));
+    assert!(rows.iter().all(|r| r.len() >= n));
     #[cfg(target_arch = "aarch64")]
     {
         let ptrs: [*const i32; 8] = [
@@ -728,6 +729,7 @@ pub fn vp9_filter_batch4(
     level: u8,
     sharpness: u8,
 ) -> [[u16; 16]; 4] {
+    assert!((8..=16).contains(&depth), "vp9_filter_batch4 bit depth out of range");
     #[cfg(target_arch = "aarch64")]
     {
         return unsafe { vp9_filter_batch4_neon(lines, depth, width, level, sharpness) };
@@ -1194,6 +1196,7 @@ pub fn hevc_deblock_luma_batch4(
     filter: HevcLumaFilter,
     enabled: [[bool; 2]; 4],
 ) -> ([[u16; 4]; 4], [[u16; 4]; 4]) {
+    assert!((8..=16).contains(&depth), "hevc_deblock_luma_batch4 bit depth out of range");
     #[cfg(target_arch = "aarch64")]
     {
         // SAFETY: NEON is baseline on aarch64; arrays are fixed-size.
@@ -1229,6 +1232,7 @@ fn hevc_deblock_luma_batch4_scalar(
     filter: HevcLumaFilter,
     enabled: [[bool; 2]; 4],
 ) -> ([[u16; 4]; 4], [[u16; 4]; 4]) {
+    assert!((8..=16).contains(&depth), "hevc_deblock_luma_batch4 bit depth out of range");
     let mut out_p = p;
     let mut out_q = q;
     let max = (1i32 << depth) - 1;
@@ -1300,6 +1304,7 @@ unsafe fn hevc_deblock_luma_batch4_neon(
     filter: HevcLumaFilter,
     enabled: [[bool; 2]; 4],
 ) -> ([[u16; 4]; 4], [[u16; 4]; 4]) {
+    assert!((8..=16).contains(&depth), "hevc_deblock_luma_batch4 bit depth out of range");
     use std::arch::aarch64::*;
     if matches!(filter, HevcLumaFilter::Off) {
         return (p, q);
@@ -1435,6 +1440,7 @@ unsafe fn hevc_deblock_luma_batch4_avx2(
     filter: HevcLumaFilter,
     enabled: [[bool; 2]; 4],
 ) -> ([[u16; 4]; 4], [[u16; 4]; 4]) {
+    assert!((8..=16).contains(&depth), "hevc_deblock_luma_batch4 bit depth out of range");
     #[cfg(target_arch = "x86")]
     use std::arch::x86::*;
     #[cfg(target_arch = "x86_64")]
@@ -1596,7 +1602,49 @@ pub fn av1_cdef_block(
     h: usize,
     taps: &[CdefTap],
 ) {
-    debug_assert!(taps.len() <= 12);
+    assert!(taps.len() <= 12, "av1_cdef_block accepts at most 12 taps");
+    if w == 0 || h == 0 {
+        return;
+    }
+    let min_row = y.checked_mul(stride).expect("av1_cdef_block row offset overflow");
+    let min_base = min_row.checked_add(x).expect("av1_cdef_block base offset overflow");
+    let max_row = y
+        .checked_add(h - 1)
+        .and_then(|r| r.checked_mul(stride))
+        .expect("av1_cdef_block max row offset overflow");
+    let max_base = max_row
+        .checked_add(x)
+        .and_then(|b| b.checked_add(w - 1))
+        .expect("av1_cdef_block max base offset overflow");
+    assert!(
+        max_base < src.len() && max_base < dst.len(),
+        "av1_cdef_block block extent exceeds plane bounds"
+    );
+    let stride_i64 = i64::try_from(stride).expect("av1_cdef_block stride exceeds i64");
+    let min_base_i64 = i64::try_from(min_base).expect("av1_cdef_block min_base exceeds i64");
+    let max_base_i64 = i64::try_from(max_base).expect("av1_cdef_block max_base exceeds i64");
+    let src_len_i64 = i64::try_from(src.len()).expect("av1_cdef_block src.len exceeds i64");
+    for t in taps {
+        assert!(
+            (0..16).contains(&t.shift),
+            "av1_cdef_block tap shift out of range"
+        );
+        let delta = i64::from(t.dy)
+            .checked_mul(stride_i64)
+            .and_then(|d| d.checked_add(i64::from(t.dx)))
+            .expect("av1_cdef_block tap offset overflow");
+        let _ = isize::try_from(delta).expect("av1_cdef_block tap offset exceeds isize");
+        let lo = min_base_i64
+            .checked_add(delta)
+            .expect("av1_cdef_block tap min index overflow");
+        let hi = max_base_i64
+            .checked_add(delta)
+            .expect("av1_cdef_block tap max index overflow");
+        assert!(
+            lo >= 0 && hi >= 0 && lo < src_len_i64 && hi < src_len_i64,
+            "av1_cdef_block tap neighbourhood exceeds src bounds"
+        );
+    }
     #[cfg(target_arch = "aarch64")]
     {
         // SAFETY: NEON is baseline on aarch64; the caller guarantees the extents.
@@ -3811,6 +3859,11 @@ pub fn av1_wiener_h_7tap(
     max_val: i32,
     out: &mut [i32],
 ) {
+    assert!(r0 < 32, "av1_wiener_h_7tap shift out of range");
+    assert!(
+        out.len().checked_add(6).is_some_and(|need| padded_row.len() >= need),
+        "av1_wiener_h_7tap padded_row too short"
+    );
     #[cfg(target_arch = "aarch64")]
     {
         unsafe { mc_neon::av1_wiener_h_7tap_neon(padded_row, hf, r0, min_val, max_val, out) }
@@ -3837,6 +3890,7 @@ pub fn av1_wiener_v_7tap(
     max_sample: i32,
     out: &mut [u16],
 ) {
+    assert!(shift < 32, "av1_wiener_v_7tap shift out of range");
     #[cfg(target_arch = "aarch64")]
     {
         unsafe { mc_neon::av1_wiener_v_7tap_neon(r0, r1, r2, r3, r4, r5, r6, vf, shift, max_sample, out) }
@@ -3888,6 +3942,11 @@ pub fn av1_convolve_8tap_vert_scalar(
 
 /// AV1 8-tap horizontal subpel convolution (`src.len() >= out.len() + 7`).
 pub fn av1_convolve_8tap_horiz(src: &[u16], fx: &[i32; 8], round0: u32, out: &mut [i32]) {
+    assert!(round0 < 32, "av1_convolve_8tap_horiz shift out of range");
+    assert!(
+        out.len().checked_add(7).is_some_and(|need| src.len() >= need),
+        "av1_convolve_8tap_horiz src too short"
+    );
     #[cfg(target_arch = "aarch64")]
     {
         unsafe { mc_neon::av1_convolve_8tap_horiz_neon(src, fx, round0, out) }
@@ -3908,6 +3967,7 @@ pub fn av1_convolve_8tap_horiz(src: &[u16], fx: &[i32; 8], round0: u32, out: &mu
 
 /// AV1 8-tap vertical subpel convolution (`rows[t].len() >= out.len()`).
 pub fn av1_convolve_8tap_vert(rows: [&[i32]; 8], fy: &[i32; 8], round1: u32, out: &mut [i32]) {
+    assert!(round1 < 32, "av1_convolve_8tap_vert shift out of range");
     let n = out.len();
     assert!(rows.iter().all(|r| r.len() >= n));
     #[cfg(target_arch = "aarch64")]
@@ -4532,6 +4592,34 @@ mod tests {
                 assert_eq!(v_simd, v_scalar, "av1_wiener_v_7tap depth={depth} len={len}");
             }
         }
+    }
+
+    #[test]
+    #[should_panic]
+    fn interp8_vertical_rejects_short_rows_in_release() {
+        let mut out = [0u16; 8];
+        interp8_vertical([&[]; 8], &[0; 8], 255, &mut out);
+    }
+
+    #[test]
+    #[should_panic(expected = "av1_cdef_block block extent exceeds plane bounds")]
+    fn av1_cdef_block_rejects_empty_planes_in_release() {
+        av1_cdef_block(&[], &mut [], 8, 0, 0, 8, 8, &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "av1_cdef_block tap neighbourhood exceeds src bounds")]
+    fn av1_cdef_block_rejects_out_of_bounds_tap_in_release() {
+        let src = [0u16; 64];
+        let mut dst = [0u16; 64];
+        let tap = CdefTap {
+            dy: -1,
+            dx: 0,
+            threshold: 4,
+            shift: 0,
+            weight: 2,
+        };
+        av1_cdef_block(&src, &mut dst, 8, 0, 0, 8, 8, &[tap]);
     }
 }
 

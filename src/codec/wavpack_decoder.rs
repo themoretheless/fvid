@@ -619,7 +619,9 @@ impl<'a> Block<'a> {
                     if ones == LIMIT_ONES + 1 {
                         return Err(invalid("WavPack block ends inside a residual"));
                     }
-                    ones = LIMIT_ONES + read_run(&mut stream)?;
+                    ones = LIMIT_ONES
+                        .checked_add(read_run(&mut stream)?)
+                        .ok_or_else(|| invalid("WavPack residual run length overflow"))?;
                 }
                 let low = i32::from(holding_one);
                 holding_one = ones & 1 != 0;
@@ -640,7 +642,7 @@ impl<'a> Block<'a> {
             let base_band = band(current_med, 0);
             let (low, width) = if ones == 0 {
                 dec_med(current_med, 0);
-                (0, base_band - 1)
+                (0u32, base_band - 1)
             } else if ones == 1 {
                 let width = band(current_med, 1) - 1;
                 inc_med(current_med, 0);
@@ -648,10 +650,17 @@ impl<'a> Block<'a> {
                 (base_band, width)
             } else {
                 let (base, width) = if ones == 2 {
-                    (base_band + band(current_med, 1), band(current_med, 2) - 1)
-                } else {
                     (
-                        base_band + band(current_med, 1) + (ones - 2) * band(current_med, 2),
+                        base_band.wrapping_add(band(current_med, 1)) & 0x7fff_ffff,
+                        band(current_med, 2) - 1,
+                    )
+                } else {
+                    let span = ((ones - 2) as u32).wrapping_mul(band(current_med, 2));
+                    (
+                        base_band
+                            .wrapping_add(band(current_med, 1))
+                            .wrapping_add(span)
+                            & 0x7fff_ffff,
                         band(current_med, 2) - 1,
                     )
                 };
@@ -670,15 +679,17 @@ impl<'a> Block<'a> {
                     &mut stream,
                     correction.as_mut(),
                     current_med_idx,
-                    low,
-                    width,
+                    low as i32,
+                    width as i32,
                 )?;
                 if correction.is_some() {
                     offsets.push(offset);
                 }
                 value
             } else {
-                let value = low + read_code(&mut stream, width)?;
+                let value =
+                    (low.wrapping_add(read_code(&mut stream, width as i32)? as u32) & 0x7fff_ffff)
+                        as i32;
                 if stream.get_bit()? != 0 {
                     !value
                 } else {
@@ -699,15 +710,22 @@ impl<'a> Block<'a> {
         if self.entropy.len() != usize::from(stereo) * 6 + 6 {
             return Err(invalid("WavPack entropy variables are the wrong length"));
         }
-        let read = |channel: usize| {
-            let start = channel * 6;
-            [
-                exp2_value(i32::from(le16(self.entropy, start))),
-                exp2_value(i32::from(le16(self.entropy, start + 2))),
-                exp2_value(i32::from(le16(self.entropy, start + 4))),
-            ]
+        let read_word = |offset: usize| -> Result<i32> {
+            let log = i32::from(le16(self.entropy, offset) as u16);
+            if log > 8447 {
+                return Err(invalid("WavPack entropy median exponent exceeds 32 bits"));
+            }
+            Ok((exp2_value(log) as u32 & 0x7fff_ffff) as i32)
         };
-        Ok([read(0), if stereo { read(1) } else { [0; 3] }])
+        let read = |channel: usize| -> Result<[i32; 3]> {
+            let start = channel * 6;
+            Ok([
+                read_word(start)?,
+                read_word(start + 2)?,
+                read_word(start + 4)?,
+            ])
+        };
+        Ok([read(0)?, if stereo { read(1)? } else { [0; 3] }])
     }
 
     /// The block's own checksum over the samples it just rebuilt, and the magnitude the
@@ -1033,20 +1051,24 @@ impl<'a> Block<'a> {
 }
 
 /// The width of one band of a channel's entropy state.
-fn band(med: &[i32; 3], index: usize) -> i32 {
-    (med[index] >> 4) + 1
+fn band(med: &[i32; 3], index: usize) -> u32 {
+    ((med[index].max(0) as u32) >> 4) + 1
 }
 
 /// A band that a residual landed at the bottom of narrows: two units of its own decay.
 fn dec_med(med: &mut [i32; 3], index: usize) {
-    let divisor = 128 >> index;
-    med[index] -= (med[index] + divisor - 2) / divisor * 2;
+    let divisor = 128u64 >> index;
+    let current = med[index].max(0) as u64;
+    let step = (current + divisor - 2) / divisor * 2;
+    med[index] = current.saturating_sub(step).min(0x7fff_ffff) as i32;
 }
 
 /// And a band a residual filled widens: five units of its own growth.
 fn inc_med(med: &mut [i32; 3], index: usize) {
-    let divisor = 128 >> index;
-    med[index] += (med[index] + divisor) / divisor * 5;
+    let divisor = 128u64 >> index;
+    let current = med[index].max(0) as u64;
+    let step = (current + divisor) / divisor * 5;
+    med[index] = current.saturating_add(step).min(0x7fff_ffff) as i32;
 }
 
 /// Whether the stream is at the point where a run of zeros is the common case: neither
@@ -1113,18 +1135,18 @@ fn exp2_value(log: i32) -> i32 {
 /// A length spelled in unary, with the escape past 32 that carries its own bits. The
 /// reference spells a run this way for both the zeros and the ones that overflow.
 fn read_run(stream: &mut Stream) -> Result<i32> {
-    let mut count = 0;
+    let mut count = 0u32;
     while count < 33 && stream.get_bit()? != 0 {
         count += 1;
     }
-    if count == 33 {
-        return Err(invalid("WavPack block ends inside a run length"));
+    if count >= 31 {
+        return Err(invalid("WavPack run length exceeds 31-bit residual limit"));
     }
     if count < 2 {
-        return Ok(count);
+        return Ok(count as i32);
     }
-    let mut run = 0;
-    let mut mask = 1;
+    let mut run = 0u32;
+    let mut mask = 1u32;
     while count > 1 {
         count -= 1;
         if stream.get_bit()? != 0 {
@@ -1132,7 +1154,7 @@ fn read_run(stream: &mut Stream) -> Result<i32> {
         }
         mask <<= 1;
     }
-    Ok(run | mask)
+    Ok((run | mask) as i32)
 }
 
 /// The residual's offset inside its band, read as the shortest code that reaches past it.
@@ -1140,13 +1162,14 @@ fn read_code(stream: &mut Stream, maxcode: i32) -> Result<i32> {
     if maxcode < 2 {
         return Ok(if maxcode == 1 { stream.get_bit()? } else { 0 });
     }
-    let bitcount = 32 - (maxcode as u32).leading_zeros();
-    let extras = (1 << bitcount) - maxcode - 1;
-    let mut code = stream.get_bits(bitcount - 1)?;
+    let maxcode = maxcode as u64;
+    let bitcount = 64 - maxcode.leading_zeros();
+    let extras = (1u64 << bitcount) - maxcode - 1;
+    let mut code = stream.get_bits(bitcount - 1)? as u32 as u64;
     if code >= extras {
-        code = (code << 1) - extras + stream.get_bit()?;
+        code = (code << 1) - extras + stream.get_bit()? as u64;
     }
-    Ok(code)
+    i32::try_from(code).map_err(|_| invalid("WavPack residual code exceeds 31-bit range"))
 }
 
 /// Run one decorrelation pass over a mono block's residuals.
@@ -1651,6 +1674,56 @@ mod tests {
         for (index, (&got, &want)) in decoded.iter().zip(&reference).enumerate() {
             assert_eq!(got, f32::from(want) / 32768.0, "sample {index}");
         }
+    }
+
+    #[test]
+    fn malformed_wavpack_run_and_median_exponents_are_rejected_without_overflow() {
+        // 31+ unary ones in read_run must return Invalid instead of shifting mask into sign bit.
+        let ones = [0xffu8; 8];
+        let parts = [&ones[..]];
+        let mut stream = Stream::new(&parts);
+        assert!(read_run(&mut stream).is_err());
+
+        // Entropy median words with MSB set (0x8000 = 32768 > 8447) must be rejected as unsigned.
+        let mut wv = std::fs::read("tests/fixtures/wavpack/out.wv").expect("read out.wv");
+        let size = u32::from_le_bytes(wv[4..8].try_into().unwrap()) as usize + 8;
+        wv.truncate(size);
+        // Locate metadata sub-block ID 0x05 (entropy variables, 3 words = 6 bytes per channel)
+        let mut at = 32;
+        let mut patched = false;
+        while at + 2 <= wv.len() {
+            let id = wv[at];
+            let words = if id & 0x80 != 0 {
+                if at + 4 > wv.len() {
+                    break;
+                }
+                let w = u32::from(wv[at + 1])
+                    | (u32::from(wv[at + 2]) << 8)
+                    | (u32::from(wv[at + 3]) << 16);
+                at += 4;
+                w as usize
+            } else {
+                let w = usize::from(wv[at + 1]);
+                at += 2;
+                w
+            };
+            let bytes = words * 2;
+            if id & 0x3f == 0x05 && at + 2 <= wv.len() {
+                wv[at] = 0x00;
+                wv[at + 1] = 0x80; // u16 = 32768 > 8447 (was negative i16 = -32768 before fix)
+                patched = true;
+                break;
+            }
+            at += bytes;
+        }
+        assert!(patched, "found entropy sub-block");
+        let mut decoder = WavpackDecoder::new(2).expect("stereo decoder");
+        let err = decoder
+            .decode_encoded(&wv, 0, 0)
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(err.contains("exponent"), "{err}");
     }
 }
 

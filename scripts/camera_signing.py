@@ -22,6 +22,14 @@ def validated_entitlements(data, team, identifier, now=None):
         raise ValueError('provisioning profile is expired or missing expiration')
     if identifier == 'org.fvid.camera' and authorized.get('com.apple.developer.system-extension.install') is not True:
         raise ValueError('host profile does not authorize system-extension installation')
+    if identifier == 'org.fvid.camera.extension':
+        groups = authorized.get('com.apple.security.application-groups')
+        allowed_prefixes = tuple(dict.fromkeys([*data.get('ApplicationIdentifierPrefix', []), team]))
+        if (not isinstance(groups, list) or not groups
+                or not all(isinstance(g, str) and any(g.startswith(p + '.') and len(g) > len(p) + 1
+                                                      for p in allowed_prefixes)
+                           for g in groups)):
+            raise ValueError('extension profile lacks valid com.apple.security.application-groups for CMIO Mach service')
     for key in ('com.apple.application-identifier', 'application-identifier'):
         if key in authorized:
             authorized[key] = matches[0]

@@ -55,6 +55,19 @@ jobs:
         with:
           tag: ${{ steps.package.outputs.tag }}
 
+      - name: Verify workspace crate versions and native dependency policy
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib
+          root = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"]
+          for path in sorted(pathlib.Path("crates").glob("*/Cargo.toml")):
+              pkg = tomllib.loads(path.read_text())["package"]["version"]
+              if pkg != root:
+                  raise SystemExit(f"{path}: version {pkg} != root {root}")
+          PY
+          python3 scripts/check_native_dependencies.py --offline
+          cargo check --locked
+
       - name: Create tag and GitHub Release
         uses: themoretheless/.github/.github/actions/create-github-release@a6c40a906bc786a3668362d270ca95212b5bffce # v1
         with:
@@ -65,6 +78,8 @@ jobs:
 
       # Tags pushed with GITHUB_TOKEN do not trigger the tag workflow.
       - name: Advance release branch
+        if: steps.package.outputs.prerelease != 'true'
         env:
           RELEASE_TAG: ${{ steps.package.outputs.tag }}
+          EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/advance-release-branch.sh "$RELEASE_TAG"

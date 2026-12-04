@@ -44,27 +44,55 @@ impl Server {
             work()
         }))
     }
+    fn check_relative<'a>(path: &'a str, err_msg: &'static str) -> Result<&'a Path, String> {
+        use std::path::Component;
+        if path.is_empty() || path.as_bytes().contains(&0) {
+            return Err(err_msg.into());
+        }
+        let rel = Path::new(path);
+        let mut has_normal = false;
+        for component in rel.components() {
+            match component {
+                Component::Normal(_) => has_normal = true,
+                Component::CurDir => {}
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(err_msg.into());
+                }
+            }
+        }
+        if !has_normal {
+            return Err(err_msg.into());
+        }
+        Ok(rel)
+    }
+    fn relative_output(&self, resolved: &Path) -> String {
+        resolved
+            .strip_prefix(self.root.as_path())
+            .unwrap_or(resolved)
+            .to_string_lossy()
+            .into_owned()
+    }
     fn input(&self, path: &str) -> Result<PathBuf, String> {
-        let resolved = self
-            .root
-            .join(path)
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        const ERR: &str = "input must be a regular file within MCP root";
+        let rel = Self::check_relative(path, ERR)?;
+        let resolved = self.root.join(rel).canonicalize().map_err(|_| ERR.to_owned())?;
         if !resolved.starts_with(self.root.as_path()) || !resolved.is_file() {
-            return Err("input must be a regular file within MCP root".into());
+            return Err(ERR.into());
         }
         Ok(resolved)
     }
     fn output(&self, path: &str) -> Result<PathBuf, String> {
-        let requested = self.root.join(path);
+        const ERR: &str = "output must be within MCP root";
+        let rel = Self::check_relative(path, ERR)?;
+        let requested = self.root.join(rel);
         let filename = requested.file_name().ok_or("output filename required")?;
         let parent = requested
             .parent()
             .ok_or("output directory required")?
             .canonicalize()
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| ERR.to_owned())?;
         if !parent.starts_with(self.root.as_path()) {
-            return Err("output must be within MCP root".into());
+            return Err(ERR.into());
         }
         let resolved = parent.join(filename);
         if resolved.symlink_metadata().is_ok() {
@@ -95,18 +123,21 @@ impl ServerHandler for Server {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         if !tools::catalog().iter().any(|t| t.name == request.name) {
             return Err(ErrorData::invalid_params("unknown Fvid tool", None));
         }
+        let cancel = crate::media_control::CancelFlag::new();
+        let cancel_worker = cancel.clone();
         let server = self.clone();
         let job = match self.start_job(move || {
             crate::media::with_standalone_inputs(|| {
-                tools::execute(
+                tools::execute_cancellable(
                     &server,
                     &request.name,
                     request.arguments.unwrap_or_default(),
+                    Some(cancel_worker),
                 )
             })
         }) {
@@ -118,9 +149,15 @@ impl ServerHandler for Server {
                 .into());
             }
         };
+        let cancel_watch = tokio::spawn(async move {
+            context.ct.cancelled().await;
+            cancel.cancel();
+        });
         let result = job
             .await
-            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None));
+        cancel_watch.abort();
+        let result = result?;
         Ok(match result {
             Ok(value) => CallToolResult::structured(value),
             Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
@@ -211,5 +248,25 @@ mod concurrency_tests {
     fn job_limits_are_validated() {
         assert!(Server::with_jobs(".", 0).is_err());
         assert!(Server::with_jobs(".", 33).is_err());
+    }
+    #[test]
+    fn mcp_path_validation_rejects_escape_and_returns_uniform_errors() {
+        let dir = std::env::temp_dir().join(format!("fvid-mcp-sandbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let server = Server::new(&dir).unwrap();
+        let e1 = server.input("/etc/hosts").unwrap_err();
+        let e2 = server.input("/nonexistent_secret_path_12345").unwrap_err();
+        let e3 = server.input("../outside.y4m").unwrap_err();
+        let e4 = server.input("missing_inside.y4m").unwrap_err();
+        assert_eq!(e1, e2);
+        assert_eq!(e1, e3);
+        assert_eq!(e1, e4);
+        assert!(!e1.contains(&dir.to_string_lossy().to_string()));
+        assert!(server.output("../escape.mkv").is_err());
+        assert!(server.output("/tmp/escape.mkv").is_err());
+        let ok_out = server.output("clean.mkv").unwrap();
+        assert_eq!(server.relative_output(&ok_out), "clean.mkv");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

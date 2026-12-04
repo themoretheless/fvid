@@ -830,11 +830,26 @@ fn decode_text(bytes: &[u8]) -> String {
     }
 }
 
+/// Maximum sidecar subtitle file size accepted during discovery (64 MiB).
+const MAX_SIDECAR_BYTES: u64 = 64 << 20;
+
 /// Read a sidecar, giving up on one that holds no cues. `decode_text` picks
 /// the encoding, so a windows-1251 or UTF-16 file loads as well as a UTF-8
 /// one.
 pub fn load(path: &Path) -> Option<Vec<Cue>> {
-    let cues = parse(&decode_text(&std::fs::read(path).ok()?));
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_SIDECAR_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    bytes.try_reserve(meta.len() as usize).ok()?;
+    file.take(MAX_SIDECAR_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_SIDECAR_BYTES {
+        return None;
+    }
+    let cues = parse(&decode_text(&bytes));
     (!cues.is_empty()).then_some(cues)
 }
 

@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions},
-    io::{BufReader, BufWriter, Write},
+    io::{BufReader, BufWriter},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -138,12 +138,15 @@ const DEFINITIONS: &[(&str, &str, &str, &str)] = &[
         "input output",
     ),
 ];
+const MAX_GEOMETRY_DIM: usize = 16_384;
+const DEFAULT_MCP_CONTROLLED_MIB: usize = 512;
+
 fn properties() -> Map<String, Value> {
-    let crop = json!({"type":"array","items":{"type":"integer","minimum":0},"minItems":4,"maxItems":4,"description":"[x,y,width,height]"});
-    let scale = json!({"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2,"description":"[width,height] neighbor scale after crop/flips/transpose/pad"});
+    let crop = json!({"type":"array","items":{"type":"integer","minimum":0,"maximum":MAX_GEOMETRY_DIM},"minItems":4,"maxItems":4,"description":"[x,y,width,height]"});
+    let scale = json!({"type":"array","items":{"type":"integer","minimum":1,"maximum":MAX_GEOMETRY_DIM},"minItems":2,"maxItems":2,"description":"[width,height] neighbor scale after crop/flips/transpose/pad"});
     let transpose = json!({"type":"string","enum":["clock","cclock","clock_flip","cclock_flip"],"description":"FFmpeg transpose= mode after crop/flips and before rotate/pad/scale"});
     let rotate = json!({"type":"number","minimum":-3600,"maximum":3600,"description":"rotation degrees; FFmpeg rotate=a=DEG*PI/180:ow=rotw(a):oh=roth(a):c=black"});
-    let pad = json!({"type":"array","items":{"type":"integer","minimum":0},"minItems":4,"maxItems":4,"description":"[width,height,x,y] black pad after rotate and before scale"});
+    let pad = json!({"type":"array","items":{"type":"integer","minimum":0,"maximum":MAX_GEOMETRY_DIM},"minItems":4,"maxItems":4,"description":"[width,height,x,y] black pad after rotate and before scale"});
     let stage = json!({"type":"object","additionalProperties":false,"properties":{"crop":crop,"hflip":{"type":"boolean"},"vflip":{"type":"boolean"}}});
     json!({
         "input":{"type":"string","minLength":1,"maxLength":4096},"output":{"type":"string","minLength":1,"maxLength":4096},
@@ -199,10 +202,19 @@ fn interval(args: &Args) -> Result<Option<(i64, i64)>, String> {
         _ => Err("from and to must be supplied together".into()),
     }
 }
+#[allow(dead_code)]
 pub(super) fn execute(
     server: &Server,
     name: &str,
     arguments: Map<String, Value>,
+) -> Result<Value, String> {
+    execute_cancellable(server, name, arguments, None)
+}
+pub(super) fn execute_cancellable(
+    server: &Server,
+    name: &str,
+    arguments: Map<String, Value>,
+    cancel: Option<crate::media_control::CancelFlag>,
 ) -> Result<Value, String> {
     let definition = DEFINITIONS
         .iter()
@@ -245,12 +257,35 @@ pub(super) fn execute(
             json!({"cpu":true,"backends":crate::backend::devices().into_iter().map(|b| json!({"backend":b.backend.to_string(),"unavailable_reason":b.unavailable_reason,"devices":b.devices.into_iter().map(|d| json!({"ordinal":d.ordinal,"name":d.name,"type":d.device_type})).collect::<Vec<_>>() })).collect::<Vec<_>>() }),
         );
     }
+    if a.crop
+        .is_some_and(|vals| vals.iter().any(|&v| v > MAX_GEOMETRY_DIM))
+        || a.scale.is_some_and(|[w, h]| {
+            w == 0 || h == 0 || w as usize > MAX_GEOMETRY_DIM || h as usize > MAX_GEOMETRY_DIM
+        })
+        || a.pad
+            .is_some_and(|vals| vals.iter().any(|&v| v as usize > MAX_GEOMETRY_DIM))
+        || a.stages.iter().any(|s| {
+            s.crop
+                .is_some_and(|vals| vals.iter().any(|&v| v > MAX_GEOMETRY_DIM))
+        })
+    {
+        return Err("geometry dimension exceeds 16384 limit".into());
+    }
+    let controlled_mib = a.memory_mib.unwrap_or(DEFAULT_MCP_CONTROLLED_MIB);
+    if !(1..=4096).contains(&controlled_mib) {
+        return Err("memory_mib must be 1..4096".into());
+    }
     let options = media::CopyOptions {
         streams: a.streams.clone(),
+        max_controlled_bytes: Some(controlled_mib * 1024 * 1024),
+        cancel: cancel.clone(),
         ..Default::default()
     };
     if name == "fvid_probe" {
-        return encode(media::probe(&server.input(required(&a.input, "input")?)?)?);
+        return encode(media::probe_with_options(
+            &server.input(required(&a.input, "input")?)?,
+            &options,
+        )?);
     }
     let output = server.output(required(&a.output, "output")?)?;
     let result = if name == "fvid_concat" {
@@ -470,7 +505,7 @@ pub(super) fn execute(
             _ => return Err("unknown tool".into()),
         }
     };
-    Ok(json!({"output":output.to_string_lossy(),"stats":result}))
+    Ok(json!({"output":server.relative_output(&output),"stats":result}))
 }
 struct Temporary(PathBuf);
 impl Drop for Temporary {
@@ -512,17 +547,27 @@ fn y4m(input: &std::path::Path, output: &std::path::Path, args: &Args) -> Result
     let memory = memory
         .checked_mul(1024 * 1024)
         .ok_or("memory budget overflow")?;
-    let path = output.parent().unwrap().join(format!(
-        ".fvid-mcp-{}-{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&path)
-        .map_err(|e| e.to_string())?;
-    let _temporary = Temporary(path.clone());
+    let directory = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut reserved = None;
+    for _ in 0..100 {
+        let candidate = directory.join(format!(
+            ".fvid-mcp-{}-{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match OpenOptions::new().create_new(true).write(true).open(&candidate) {
+            Ok(file) => {
+                reserved = Some((Temporary(candidate), file));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let (temporary, file) = reserved.ok_or("cannot create temporary MCP output")?;
     let reader = BufReader::new(File::open(input).map_err(|e| e.to_string())?);
     let mut writer = BufWriter::new(file);
     let (stats, transfers) = if transforms.len() == 1 {
@@ -547,9 +592,10 @@ fn y4m(input: &std::path::Path, output: &std::path::Path, args: &Args) -> Result
             return Err("GPU stages require a GPU-enabled build".into());
         }
     };
-    writer.flush().map_err(|e| e.to_string())?;
-    drop(writer);
-    crate::publish::publish_file(&path, output).map_err(|e| e.to_string())?;
+    let file = writer.into_inner().map_err(|e| e.error().to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    drop(file);
+    crate::publish::publish_file(&temporary.0, output).map_err(|e| e.to_string())?;
     Ok(
         json!({"frames":stats.frames,"input_bytes":stats.input_bytes,"output_bytes":stats.output_bytes,"backend":stats.backend.to_string(),"device":stats.device_name,"controlled_memory_bytes":stats.controlled_memory_bytes,"transfers":transfers}),
     )

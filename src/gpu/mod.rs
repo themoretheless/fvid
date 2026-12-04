@@ -253,17 +253,43 @@ impl GpuProcessor {
         {
             return Err(gpu_error("staging buffer exceeds adapter max_buffer_size"));
         }
+        let use_compute =
+            backend != Backend::Gl && limits.max_storage_buffers_per_shader_stage >= 2;
+        #[cfg(target_os = "macos")]
+        let use_uma_compute = use_compute
+            && backend == Backend::Metal
+            && info.device_type == wgpu::DeviceType::IntegratedGpu;
+        #[cfg(not(target_os = "macos"))]
+        let use_uma_compute = false;
+
         // All resident textures/buffers plus boundary budget.
         // Include caller boundary frame buffers to retain the CLI budget contract.
         let mut controlled_memory = plan
             .input_len
             .checked_add(last.output_len)
-            .and_then(|n| n.checked_add(input_layout.bytes))
-            .and_then(|n| n.checked_add(output_layout.bytes))
             .ok_or_else(|| gpu_error("GPU memory budget overflow"))?;
-        for layout in &layouts {
+        if !use_uma_compute {
             controlled_memory = controlled_memory
-                .checked_add(layout.bytes)
+                .checked_add(input_layout.bytes)
+                .and_then(|n| n.checked_add(output_layout.bytes))
+                .ok_or_else(|| gpu_error("GPU memory budget overflow"))?;
+        }
+        for layout in &layouts {
+            #[cfg(target_os = "macos")]
+            let stage_bytes = if use_uma_compute {
+                let page = fvid_vt::METAL_UMA_PAGE_BYTES;
+                layout
+                    .bytes
+                    .max(1)
+                    .checked_next_multiple_of(page)
+                    .ok_or_else(|| gpu_error("GPU memory budget overflow"))?
+            } else {
+                layout.bytes
+            };
+            #[cfg(not(target_os = "macos"))]
+            let stage_bytes = layout.bytes;
+            controlled_memory = controlled_memory
+                .checked_add(stage_bytes)
                 .ok_or_else(|| gpu_error("GPU memory budget overflow"))?;
         }
         controlled_memory = plans
@@ -276,14 +302,6 @@ impl GpuProcessor {
                 "GPU frame/staging buffers need {controlled_memory} bytes, exceeding memory limit {memory_limit}"
             )));
         }
-        let use_compute =
-            backend != Backend::Gl && limits.max_storage_buffers_per_shader_stage >= 2;
-        #[cfg(target_os = "macos")]
-        let use_uma_compute = use_compute
-            && backend == Backend::Metal
-            && info.device_type == wgpu::DeviceType::IntegratedGpu;
-        #[cfg(not(target_os = "macos"))]
-        let use_uma_compute = false;
 
         let base_limits = if use_compute {
             wgpu::Limits::downlevel_defaults().using_resolution(limits.clone())

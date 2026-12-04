@@ -12,6 +12,9 @@ use std::io::{Read, Seek, SeekFrom};
 use crate::owned_opus_packet::{duration_ns as opus_lace_duration, header_channels as opus_lace_channels};
 use crate::owned_aac::config::AudioSpecificConfig as WebmAacConfig;
 use crate::owned_ebml as reader_ebml;
+/// Maximum cumulative decompressed bytes decoded while indexing zlib-compressed Matroska tracks.
+const MAX_ZLIB_INDEX_BYTES: usize = 256 << 20;
+
 const SEGMENT: u32 = 0x18538067;
 const CLUSTER: u32 = 0x1f43b675;
 #[derive(Clone, Debug)]
@@ -168,6 +171,7 @@ pub struct WebmReader<R> {
     frame_prefixes: Vec<(u64, Vec<u8>)>,
     zlib_tracks: Vec<u64>,
     zlib_sizes: Vec<usize>,
+    zlib_indexed_bytes: usize,
     /// Admitted compact mode tables, at most one per encountered Vorbis track.
     vorbis_lace_setups: std::collections::BTreeMap<u64, Option<VorbisLaceSetup>>,
     duration_ticks: Option<f64>,
@@ -385,6 +389,7 @@ impl<R: Read + Seek> WebmReader<R> {
             frame_prefixes: Vec::new(),
             zlib_tracks: Vec::new(),
             zlib_sizes: Vec::new(),
+            zlib_indexed_bytes: 0,
             vorbis_lace_setups: Default::default(),
             duration_ticks: None,
             info_seen: false,
@@ -428,6 +433,7 @@ impl<R: Read + Seek> WebmReader<R> {
             frame_prefixes,
             zlib_tracks,
             zlib_sizes,
+            zlib_indexed_bytes,
             vorbis_lace_setups,
             read_packet_bytes,
             block_additions,
@@ -949,9 +955,24 @@ impl<R: Read + Seek> WebmReader<R> {
                 return Err(invalid("WebM packet exceeds budget or has empty lace frame"));
             }
             if zlib_tracks.contains(&p.track) {
+                let remaining = MAX_ZLIB_INDEX_BYTES
+                    .checked_sub(*zlib_indexed_bytes)
+                    .filter(|&rem| rem > 0)
+                    .ok_or_else(|| invalid("Matroska zlib index decompression exceeds cumulative budget"))?;
                 let mut restored = Vec::new();
-                read_frame_payload(&mut *reader, p, prefix, true, None, *read_packet_bytes, &mut restored)?;
+                read_frame_payload(
+                    &mut *reader,
+                    p,
+                    prefix,
+                    true,
+                    None,
+                    (*read_packet_bytes).min(remaining),
+                    &mut restored,
+                )?;
                 if restored.is_empty() { return Err(invalid("empty Matroska zlib frame")); }
+                *zlib_indexed_bytes = zlib_indexed_bytes
+                    .checked_add(restored.len())
+                    .ok_or_else(|| invalid("Matroska zlib index decompression exceeds cumulative budget"))?;
                 zlib_sizes[index] = restored.len();
             }
             while timing.peek().is_some_and(|raw| raw.range.end <= index) { timing.next(); }

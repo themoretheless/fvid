@@ -52,8 +52,18 @@ impl Curves {
                 "green" | "g" => selected[1] = Some(parse_points(value)?),
                 "blue" | "b" => selected[2] = Some(parse_points(value)?),
                 "all" => all = Some(parse_points(value)?),
-                "psfile" => psfile = Some(PathBuf::from(value)),
-                "plot" => plot = Some(PathBuf::from(value)),
+                "psfile" => {
+                    if crate::input_policy::active() {
+                        return Err("curves psfile is disabled for standalone inputs".into());
+                    }
+                    psfile = Some(PathBuf::from(value));
+                }
+                "plot" => {
+                    if crate::input_policy::active() {
+                        return Err("curves plot output is disabled for standalone inputs".into());
+                    }
+                    plot = Some(PathBuf::from(value));
+                }
                 "interp" => {
                     pchip = match value {
                         "natural" | "0" => false,
@@ -448,7 +458,12 @@ fn hermite(x: f64, value: f64, derivative: f64) -> f64 {
 }
 fn write_plot(path: &std::path::Path, graphs: &[Vec<u16>; 4], points: &[Points; 4]) -> Result<()> {
     use std::io::Write;
-    let mut out = std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| e.to_string())?);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    let mut out = std::io::BufWriter::new(file);
     writeln!(out,"set size square\nset grid\nplot '-' using 1:2 with lines title 'red', '-' using 1:2 with lines title 'green', '-' using 1:2 with lines title 'blue', '-' using 1:2 with lines title 'master'").map_err(|e|e.to_string())?;
     let scale = (graphs[0].len() - 1) as f64;
     for graph in graphs {

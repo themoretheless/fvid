@@ -442,10 +442,7 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
     let channels = transform.channels.unwrap_or(input.channels);
     if channels != input.channels {
         let mask = source_info.effective_channel_mask();
-        if !(source_info.channels <= 2 && mask == 0)
-            && !(mask != 0
-                && crate::owned_pcm_channels::rematrix_layout_supported(source_info.channels, mask))
-        {
+        if !crate::owned_pcm_channels::rematrix_layout_supported(source_info.channels, mask) {
             return Err("owned rematrix requires a standard explicit speaker layout".into());
         }
     }
@@ -906,12 +903,10 @@ pub(crate) fn supports(
                 || (info.channels <= 8 && matches!(channels, 1 | 2))
                 || (matches!(info.channels, 1 | 2) && (1..=8).contains(&channels));
             let layout = !changes_channels
-                || ((info.channels <= 2 && info.effective_channel_mask() == 0)
-                    || (info.effective_channel_mask() != 0
-                        && crate::owned_pcm_channels::rematrix_layout_supported(
-                            info.channels,
-                            info.effective_channel_mask(),
-                        )));
+                || crate::owned_pcm_channels::rematrix_layout_supported(
+                    info.channels,
+                    info.effective_channel_mask(),
+                );
             conversion && layout
         })
     }
@@ -1674,7 +1669,7 @@ mod integer_tests {
         assert!(supports(&flac_quad, dst, downmix, &CopyOptions::default()));
         assert!(supports(&vorbis_5ch, dst, downmix, &CopyOptions::default()));
         assert!(supports(&joint_5ch, dst, downmix, &CopyOptions::default()));
-        assert!(!supports(
+        assert!(supports(
             &flac_unassigned,
             dst,
             downmix,
@@ -1686,7 +1681,7 @@ mod integer_tests {
             downmix,
             &CopyOptions::default()
         ));
-        assert!(!supports(
+        assert!(supports(
             &joint_discrete,
             dst,
             downmix,

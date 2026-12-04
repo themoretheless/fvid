@@ -54,13 +54,23 @@ def external_test_calls(source):
 
 def audit_ordinary_tests(root):
     failures = []
+    build_scripts = ({root / "build.rs"} if (root / "build.rs").is_file() else set())
     paths = sorted(set((root / "tests").rglob("*.rs"))
                    | set((root / "src").rglob("*.rs"))
+                   | set((root / "examples").rglob("*.rs"))
+                   | build_scripts
+                   | set((root / "crates").glob("*/build.rs"))
                    | set((root / "crates").glob("*/src/**/*.rs"))
-                   | set((root / "crates").glob("*/tests/**/*.rs")))
+                   | set((root / "crates").glob("*/tests/**/*.rs"))
+                   | set((root / "crates").glob("*/examples/**/*.rs")))
     for path in paths:
-        for line in external_test_calls(path.read_text()):
-            failures.append(f"{path.relative_to(root).as_posix()}:{line}: external FFmpeg test hook; move reference execution to an explicit benchmark")
+        rel = path.relative_to(root).as_posix()
+        text = path.read_text()
+        if rel == "crates/fvid-media/build.rs":
+            # Sanctioned benchmark-only FVID_FFMPEG_PREFIX lookup (`library_uses_ffmpeg` forbids link-lib).
+            text = re.sub(r'\bvar_os\s*\(\s*"FVID_FFMPEG_PREFIX"\s*\)', 'var_os("FVID_BENCH_PREFIX")', text)
+        for line in external_test_calls(text):
+            failures.append(f"{rel}:{line}: external FFmpeg test hook; move reference execution to an explicit benchmark")
     return paths, failures
 
 

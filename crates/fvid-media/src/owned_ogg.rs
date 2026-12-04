@@ -173,6 +173,16 @@ impl Ogg {
     /// Walk every page of a file and rebuild the packets out of their segment
     /// tables.
     pub fn parse(bytes: &[u8], limits: &Limits) -> Result<Self> {
+        Self::parse_bounded(bytes, limits, limits.file_bytes)
+    }
+
+    /// Walk every page of a file and rebuild the packets out of their segment
+    /// tables, refusing any single reassembled packet over `max_packet_bytes`.
+    pub fn parse_bounded(
+        bytes: &[u8],
+        limits: &Limits,
+        max_packet_bytes: usize,
+    ) -> Result<Self> {
         if bytes.len() > limits.file_bytes {
             return Err(invalid(&format!(
                 "file is over the {} byte limit",
@@ -337,6 +347,13 @@ impl Ogg {
                     }
                     PartialPacket::Available(pending) => {
                         if number == 0 && flags & CONTINUES != 0 {
+                            if pending
+                                .len()
+                                .checked_add(piece.len())
+                                .is_none_or(|total| total > max_packet_bytes)
+                            {
+                                return Err(invalid("Ogg compressed packet exceeds byte limit"));
+                            }
                             pending
                                 .try_reserve_exact(piece.len())
                                 .map_err(|_| invalid("Ogg packet allocation failed"))?;
@@ -346,12 +363,18 @@ impl Ogg {
                             }
                             std::mem::take(pending)
                         } else if unfinished {
+                            if piece.len() > max_packet_bytes {
+                                return Err(invalid("Ogg compressed packet exceeds byte limit"));
+                            }
                             pending
                                 .try_reserve_exact(piece.len())
                                 .map_err(|_| invalid("Ogg packet allocation failed"))?;
                             pending.extend_from_slice(piece);
                             continue;
                         } else {
+                            if piece.len() > max_packet_bytes {
+                                return Err(invalid("Ogg compressed packet exceeds byte limit"));
+                            }
                             let mut packet = Vec::new();
                             packet
                                 .try_reserve_exact(piece.len())
@@ -678,5 +701,36 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn parse_bounded_refuses_multipage_packet_exceeding_max_packet_bytes() {
+        use super::{BEGINS, CONTINUES, ENDS, checksum};
+        // Page 0 starts a 255-byte unfinished packet; Page 1 continues with 200 more bytes.
+        let first = page(1, 0, 0, BEGINS, &[vec![0xaa; 255]]);
+        // Rebuild first page as unfinished (single segment of 255)
+        let mut unfinished = first[..27].to_vec();
+        unfinished[22..26].copy_from_slice(&[0; 4]);
+        unfinished[26] = 1;
+        unfinished.push(255);
+        unfinished.extend_from_slice(&[0xaa; 255]);
+        let crc0 = checksum(0, unfinished.len(), &unfinished);
+        unfinished[22..26].copy_from_slice(&crc0.to_le_bytes());
+
+        let second = page(1, 1, 100, CONTINUES | ENDS, &[vec![0xbb; 200]]);
+        let stream = [unfinished, second].concat();
+        assert_eq!(
+            Ogg::parse_bounded(&stream, &Limits::default(), 455)
+                .unwrap()
+                .chains()[0]
+                .packets[0]
+                .data
+                .len(),
+            455
+        );
+        let err = Ogg::parse_bounded(&stream, &Limits::default(), 300)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("packet exceeds byte limit"), "{err}");
     }
 }

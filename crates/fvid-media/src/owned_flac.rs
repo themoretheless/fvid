@@ -105,7 +105,7 @@ fn utf8_number(bytes: &[u8]) -> Option<(u64, usize)> {
         if byte & 0xc0 != 0x80 { return None; }
         value = (value << 6) | u64::from(byte & 0x3f);
     }
-    let minimum = [0, 0, 128, 2048, 65536, 2097152, 67108864, 2147483648][length];
+    let minimum = if length == 2 { 128 } else { 1u64 << (5 * length - 4) };
     (value >= minimum).then_some((value, length))
 }
 

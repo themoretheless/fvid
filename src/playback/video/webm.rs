@@ -448,10 +448,24 @@ impl<R: Read + Seek> WebmVideoReader<R> {
 
     /// Prepare checkpoints without delaying presentation or copying media to
     /// disk. Dropping this item stops its worker at the next decoded picture.
+    fn warm_seeking_gate() -> &'static std::sync::atomic::AtomicUsize {
+        static ACTIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        &ACTIVE
+    }
+
     pub fn warm_seeking(&mut self, path: &std::path::Path) {
         if self.hardware_accelerated() || !matches!(self.decoder, VideoDecoder::Vp9(_))
             || self.seek_warm_stop.is_some()
             || !self.seek_cache.lock().unwrap_or_else(|p| p.into_inner()).enabled() { return; }
+        let gate = Self::warm_seeking_gate();
+        if gate
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                (active < 4).then_some(active + 1)
+            })
+            .is_err()
+        {
+            return;
+        }
         self.seek_cache.lock().unwrap_or_else(|p| p.into_inner()).preparing = true;
         let stop = Arc::new(AtomicBool::new(false));
         self.seek_warm_stop = Some(stop.clone());
@@ -462,39 +476,53 @@ impl<R: Read + Seek> WebmVideoReader<R> {
         let workers = if duration.is_some_and(|d| d > Duration::from_secs(10)) {
             fvid_cpu::parallelism().saturating_sub(2).clamp(1, 4)
         } else { 1 };
-        std::thread::spawn(move || {
-            std::thread::scope(|scope| {
-                for part in 0..workers {
-                    let cache = cache.clone();
-                    let stop = stop.clone();
-                    let path = &path;
-                    scope.spawn(move || {
-                        #[cfg(feature = "player")]
-                        fvid_platform::background_preparation_thread();
-                        let result = (|| -> Result<()> {
-                            if stop.load(Ordering::Acquire) { return Ok(()); }
-                            let source = crate::playback_spool::open_shared(path)?;
-                            let mut warm = WebmVideoReader::open_software(std::io::BufReader::new(source), budget)?;
-                            warm.seek_cache = cache;
-                            let start = duration.map_or(0, |d| d.as_nanos() * part as u128 / workers as u128);
-                            let end = if part + 1 == workers { None } else { duration.map(|d| d.as_nanos() * (part + 1) as u128 / workers as u128) };
-                            warm.seek_to_sync(start.min(i64::MAX as u128) as i64)?;
-                            while !stop.load(Ordering::Acquire) && warm.read_frame_raw()?.is_some() {
-                                if end.is_some_and(|end| warm.end >= end) { break; }
-                            }
-                            Ok(())
-                        })();
-                        if let Err(error) = result { eprintln!("seek preparation: {error}"); }
-                    });
+        let spawn_res = std::thread::Builder::new()
+            .name("fvid-warm-seek".into())
+            .spawn(move || {
+                struct ReleaseGate;
+                impl Drop for ReleaseGate {
+                    fn drop(&mut self) {
+                        WebmVideoReader::<std::io::Empty>::warm_seeking_gate()
+                            .fetch_sub(1, Ordering::AcqRel);
+                    }
+                }
+                let _release = ReleaseGate;
+                std::thread::scope(|scope| {
+                    for part in 0..workers {
+                        let cache = cache.clone();
+                        let stop = stop.clone();
+                        let path = &path;
+                        scope.spawn(move || {
+                            #[cfg(feature = "player")]
+                            fvid_platform::background_preparation_thread();
+                            let result = (|| -> Result<()> {
+                                if stop.load(Ordering::Acquire) { return Ok(()); }
+                                let source = crate::playback_spool::open_shared(path)?;
+                                let mut warm = WebmVideoReader::open_software(std::io::BufReader::new(source), budget)?;
+                                warm.seek_cache = cache;
+                                let start = duration.map_or(0, |d| d.as_nanos() * part as u128 / workers as u128);
+                                let end = if part + 1 == workers { None } else { duration.map(|d| d.as_nanos() * (part + 1) as u128 / workers as u128) };
+                                warm.seek_to_sync(start.min(i64::MAX as u128) as i64)?;
+                                while !stop.load(Ordering::Acquire) && warm.read_frame_raw()?.is_some() {
+                                    if end.is_some_and(|end| warm.end >= end) { break; }
+                                }
+                                Ok(())
+                            })();
+                            if let Err(error) = result { eprintln!("seek preparation: {error}"); }
+                        });
+                    }
+                });
+                cache.lock().unwrap_or_else(|p| p.into_inner()).preparing = false;
+                if std::env::var_os("FVID_PLAYER_STATS").is_some() {
+                    let cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+                    eprintln!("player seek cache: ready={} frames={} bytes={}",
+                        cache.frames_complete(), cache.frame_count(), cache.stats().1);
                 }
             });
-            cache.lock().unwrap_or_else(|p| p.into_inner()).preparing = false;
-            if std::env::var_os("FVID_PLAYER_STATS").is_some() {
-                let cache = cache.lock().unwrap_or_else(|p| p.into_inner());
-                eprintln!("player seek cache: ready={} frames={} bytes={}",
-                    cache.frames_complete(), cache.frame_count(), cache.stats().1);
-            }
-        });
+        if spawn_res.is_err() {
+            gate.fetch_sub(1, Ordering::AcqRel);
+            self.seek_cache.lock().unwrap_or_else(|p| p.into_inner()).preparing = false;
+        }
     }
 
     /// Whether frames come from the platform's hardware decoder.
@@ -693,7 +721,10 @@ impl<R: Read + Seek> WebmVideoReader<R> {
         let origin = self.origin();
         let mut packets: Vec<_> = self.demux.packets.iter()
             .filter(|p| p.track == self.track && !p.invisible).collect();
-        packets.sort_unstable_by_key(|p| p.pts_ns);
+        // Fast check: in-order streams avoid redundant O(N log N) sort work.
+        if !packets.windows(2).all(|w| w[0].pts_ns <= w[1].pts_ns) {
+            packets.sort_unstable_by_key(|p| p.pts_ns);
+        }
         packets.iter().enumerate().filter_map(|(index, p)| {
             let start = p.pts_ns.checked_sub(origin)?;
             // SimpleBlocks commonly omit duration. The next presentation PTS
@@ -1186,7 +1217,7 @@ impl<R: Read + Seek> WebmVideoReader<R> {
                         visible = Some(Frame {
                             layer_id: None,
                             signal: Some(signal),
-                            hdr: HdrMetadata::default(),
+                            hdr: d.hdr(),
                             paired: false,
                             decoded: Picture::Packed(Arc::new(packed)),
                             pts,
@@ -1243,10 +1274,13 @@ impl<R: Read + Seek> WebmVideoReader<R> {
                 VideoDecoder::Av1(d) => {
                     if let Some(decoded) = d.decode_container_sample(&packet)? {
                         let signal = crate::codec::av1_sequence::Color::signal(&decoded.color);
+                        let frame_hdr = d.hdr_with_fallback(
+                            self.open_signal.map(|(_, seed)| seed).unwrap_or_default(),
+                        );
                         visible = Some(Frame {
                             layer_id: None,
                             signal: Some(signal),
-                            hdr: HdrMetadata::default(),
+                            hdr: frame_hdr,
                             paired: false,
                             decoded: Picture::Av1(decoded),
                             pts,
@@ -1259,7 +1293,10 @@ impl<R: Read + Seek> WebmVideoReader<R> {
             // Invisible blocks are still fully decoded: later frames may
             // reference them. Only their presentation is suppressed.
             if let Some(frame) = &mut visible {
-                frame.hdr = self.decoder_hdr();
+                frame.hdr = match &self.decoder {
+                    VideoDecoder::Hevc(d) if !self.hardware_accelerated() => d.hdr(),
+                    _ => self.decoder_hdr(),
+                };
             }
             if visible.is_some() && !self.demux.packets[index].invisible {
                 return Ok(visible);

@@ -123,12 +123,10 @@ fn supports_program(p: &Program, transform: AudioDecodeTransform) -> bool {
     target == i32::from(p.channels())
         || (((p.channels() <= 8 && matches!(target, 1 | 2))
             || (p.channels() <= 2 && (1..=8).contains(&target)))
-            && ((p.channels() <= 2 && p.output_channel_mask() == 0)
-                || (p.output_channel_mask() != 0
-                    && crate::owned_pcm_channels::rematrix_layout_supported(
-                        p.channels(),
-                        p.output_channel_mask(),
-                    ))))
+            && crate::owned_pcm_channels::rematrix_layout_supported(
+                p.channels(),
+                p.output_channel_mask(),
+            ))
 }
 fn decode(
     program: &mut Program,

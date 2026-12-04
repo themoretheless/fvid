@@ -362,6 +362,9 @@ impl GsmDecoder {
     }
 }
 
+/// Maximum output samples reconstructed from a single packet (512 Ki samples = 2 MiB f32).
+const MAX_PACKET_PCM_SAMPLES: usize = 524_288;
+
 impl AudioDecode for GsmDecoder {
     /// A packet is a whole number of 65-byte blocks, so it always comes back as one
     /// packet and the timestamps stay the caller's. Bytes left over cannot fill a frame
@@ -373,9 +376,27 @@ impl AudioDecode for GsmDecoder {
         pts: u64,
         _duration: u64,
     ) -> crate::Result<Option<AudioPacket>> {
-        let mut out = Vec::with_capacity(data.len() / BLOCK_BYTES * SAMPLES_PER_BLOCK * 4);
+        let blocks = data.len() / BLOCK_BYTES;
+        let samples = blocks
+            .checked_mul(SAMPLES_PER_BLOCK)
+            .filter(|&n| n <= MAX_PACKET_PCM_SAMPLES)
+            .ok_or_else(|| invalid("GSM packet exceeds maximum decoded sample budget"))?;
+        let byte_len = samples
+            .checked_mul(4)
+            .ok_or_else(|| invalid("GSM packet output size overflow"))?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(byte_len)
+            .map_err(|_| invalid("GSM packet output allocation failed"))?;
+        let total_bits = data
+            .len()
+            .checked_mul(8)
+            .ok_or_else(|| invalid("GSM packet bit length overflow"))?;
         let mut bits = Bits { data, position: 0 };
-        while bits.position + BLOCK_BITS <= data.len() * 8 {
+        while bits
+            .position
+            .checked_add(BLOCK_BITS)
+            .is_some_and(|end| end <= total_bits)
+        {
             for _ in 0..2 {
                 for sample in self.decode_frame(&mut bits) {
                     out.extend_from_slice(&(f32::from(sample) / 32768.0).to_le_bytes());

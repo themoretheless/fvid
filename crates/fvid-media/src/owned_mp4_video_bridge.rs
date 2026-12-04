@@ -292,7 +292,6 @@ fn prepare_selected(
         Some(&mut visitor),
         options,
     );
-    drop(visitor);
     match result {
         Ok(None) => return Ok(None),
         Err(e) if e.starts_with("unsupported MP4 bridge:") => return Ok(None),

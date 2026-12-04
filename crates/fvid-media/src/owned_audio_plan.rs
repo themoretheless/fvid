@@ -271,7 +271,7 @@ pub fn source_geometry_with_mask(source: &Path, options: &CopyOptions) -> Result
 pub(crate) fn source_descriptor(source: &Path, options: &CopyOptions) -> Result<AudioDescriptor> {
     source_descriptor_for_decode(source, options, None)
 }
-fn source_descriptor_for_decode(source: &Path, options: &CopyOptions,
+pub(crate) fn source_descriptor_for_decode(source: &Path, options: &CopyOptions,
     transform: Option<&AudioDecodeTransform>) -> Result<AudioDescriptor> {
     if options
         .cancel
@@ -706,9 +706,7 @@ pub(crate) fn plan_decode_audio_from_file_and_head_with_descriptor(
         {
             return Err("unsupported channel conversion".into());
         }
-        if !(channels <= 2 && mask == 0)
-            && !(mask != 0 && crate::owned_pcm_channels::rematrix_layout_supported(channels, mask))
-        {
+        if !crate::owned_pcm_channels::rematrix_layout_supported(channels, mask) {
             return Err("unsupported speaker layout".into());
         }
     }
@@ -719,8 +717,7 @@ pub(crate) fn plan_decode_audio_from_file_and_head_with_descriptor(
             (u128::from(stage2_frames) * u128::from(stage2_rate)).div_ceil(u128::from(rate)) as u64
         } else {
             stage2_frames
-        }
-        .max(1024);
+        };
         crate::owned_adts_export::check_spool_wave_export_budget(
             stage2_rate,
             stage2_channels,

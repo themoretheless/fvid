@@ -95,7 +95,7 @@ pub fn build_with_spatial(
     }
     let mut base = raw.map(|row| row.map(|re| Complex { re, im: 0.0 }));
     // Odd energy modes deliberately bypass the signalled inversion tool.
-    if ttt.inversion && (ttt.mode < 2 || ttt.mode == 2 || ttt.mode == 4) {
+    if ttt.inversion && (ttt.mode <= 2 || ttt.mode == 4) {
         let weights = aac_ld_mps_ttt::inversion_weights(
             ttt.mode,
             [bands[1].cld_db, bands[2].cld_db],

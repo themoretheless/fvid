@@ -11,6 +11,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   msvc:
     runs-on: windows-latest
@@ -21,40 +24,42 @@ jobs:
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: themoretheless/.github/.github/actions/setup-rust@a6c40a906bc786a3668362d270ca95212b5bffce # v1
         with:
-          toolchain: 1.98.1
+          rust-toolchain: "1.98.1"
           components: clippy
-      - name: Check default features
-        run: cargo check --all-targets
+      - name: Check default and MCP/airbug features
+        run: |
+          cargo check --locked --all-targets
+          cargo check --locked --no-default-features --features mcp,airbug --all-targets
       - name: Test owned media codecs without libav
         run: cargo test --locked --manifest-path crates/fvid-media/Cargo.toml --no-default-features
       - name: Test default features
-        run: cargo test --lib --bins --tests
+        run: cargo test --locked --lib --bins --tests
       - name: Test combined native media and player CLI without a FFmpeg SDK
         env:
           FVID_FFMPEG_PREFIX: C:\fvid\no-ffmpeg
         run: cargo test --locked --no-default-features --features media,player --bin fvid --test native_media_play_cli --test native_export
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: CPU-only
-        run: cargo test --no-default-features
+        run: cargo test --locked --no-default-features
 
   cuda-smoke:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.cuda_smoke }}
     runs-on: [self-hosted, windows, nvidia]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: themoretheless/.github/.github/actions/setup-rust@a6c40a906bc786a3668362d270ca95212b5bffce # v1
         with:
-          toolchain: 1.98.1
+          rust-toolchain: "1.98.1"
       - name: CUDA PATH
         shell: pwsh
         run: .\\scripts\\use_cuda_windows.ps1
       - name: Build release
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: CUDA crate hardware tests
-        run: cargo test --manifest-path crates/fvid-cuda/Cargo.toml -- --ignored --nocapture
+        run: cargo test --locked --manifest-path crates/fvid-cuda/Cargo.toml -- --ignored --nocapture
       - name: Resident CUDA
-        run: cargo test --test resident cuda_resident_chain -- --ignored --nocapture
+        run: cargo test --locked --test resident cuda_resident_chain -- --ignored --nocapture

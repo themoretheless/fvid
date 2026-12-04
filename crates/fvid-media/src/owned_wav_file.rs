@@ -171,6 +171,7 @@ pub(crate) fn write_wav_integer_le_checked<F: FnMut() -> Result<()>>(
 ) -> Result<()> {
     macro_rules! write {
         ($width:literal) => {{
+            #[allow(clippy::modulo_one)]
             if samples.len() % $width != 0 {
                 return Err("incomplete PCM sample".into());
             }
@@ -304,6 +305,12 @@ fn write_pcm_wave<const WIDTH: usize, F: FnMut() -> Result<()>>(
         });
         return Ok(());
     }
+    struct Temporary(std::path::PathBuf);
+    impl Drop for Temporary {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
     let directory = destination
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -319,7 +326,7 @@ fn write_pcm_wave<const WIDTH: usize, F: FnMut() -> Result<()>>(
             .open(&path)
         {
             Ok(file) => {
-                temporary = Some((path, file));
+                temporary = Some((Temporary(path), file));
                 break;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -327,48 +334,37 @@ fn write_pcm_wave<const WIDTH: usize, F: FnMut() -> Result<()>>(
         }
     }
     let (temporary, mut file) = temporary.ok_or("cannot reserve temporary output")?;
-    let write = (|| -> Result<()> {
-        let header = build_header()?;
-        file.write_all(&header).map_err(|e| e.to_string())?;
-        let mut output = std::io::BufWriter::new(file);
-        let mut chunk = [0u8; 4096];
-        let mut filled = 0usize;
-        for (index, sample) in samples.enumerate() {
-            if index % 16384 == 0 {
-                check()?;
-            }
-            if filled + WIDTH > chunk.len() {
-                output.write_all(&chunk[..filled]).map_err(|e| e.to_string())?;
-                filled = 0;
-            }
-            chunk[filled..filled + WIDTH].copy_from_slice(&sample);
-            filled += WIDTH;
+    let header = build_header()?;
+    file.write_all(&header).map_err(|e| e.to_string())?;
+    let mut output = std::io::BufWriter::new(file);
+    let mut chunk = [0u8; 4096];
+    let mut filled = 0usize;
+    for (index, sample) in samples.enumerate() {
+        if index % 16384 == 0 {
+            check()?;
         }
-        if filled > 0 {
+        if filled + WIDTH > chunk.len() {
             output.write_all(&chunk[..filled]).map_err(|e| e.to_string())?;
+            filled = 0;
         }
-        check()?;
-        if padding != 0 {
-            output.write_all(&[0]).map_err(|e| e.to_string())?;
-        }
-        output.write_all(info_chunks).map_err(|e| e.to_string())?;
-        output.flush().map_err(|e| e.to_string())?;
-        Ok(())
-    })();
-    if let Err(err) = write {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(err);
+        chunk[filled..filled + WIDTH].copy_from_slice(&sample);
+        filled += WIDTH;
     }
-    if let Err(error) = check() {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(error);
+    if filled > 0 {
+        output.write_all(&chunk[..filled]).map_err(|e| e.to_string())?;
     }
+    check()?;
+    if padding != 0 {
+        output.write_all(&[0]).map_err(|e| e.to_string())?;
+    }
+    output.write_all(info_chunks).map_err(|e| e.to_string())?;
+    let file = output.into_inner().map_err(|e| e.error().to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    drop(file);
+    check()?;
     // A hard link atomically refuses a concurrently created destination.
     // Never fall back to rename, which can overwrite it on Unix.
-    let result =
-        std::fs::hard_link(&temporary, destination).map_err(|e| format!("publish WAV: {e}"));
-    let _ = std::fs::remove_file(&temporary);
-    result
+    std::fs::hard_link(&temporary.0, destination).map_err(|e| format!("publish WAV: {e}"))
 }
 
 #[cfg(test)]

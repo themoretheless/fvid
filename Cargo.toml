@@ -21,6 +21,8 @@ version = "0.2.1"
 edition = "2024"
 description = "Bounded, fused planar video processing in safe Rust"
 license = "MIT AND MPL-2.0"
+exclude = ["dash/**", "benchmarks/data/**", "benchmarks/show_data/**", ".airbug-bench/**"]
+autotests = false
 
 # Native software decoding must keep up with playback in the default player
 # build too. Preserve dev diagnostics while optimizing pixel/entropy hot loops.
@@ -54,18 +56,14 @@ collapsible_if = "allow"
 collapsible_match = "allow"
 default_constructed_unit_structs = "allow"
 doc_lazy_continuation = "allow"
-double_comparisons = "allow"
 double_ended_iterator_last = "allow"
-drop_non_drop = "allow"
 duplicated_attributes = "allow"
-erasing_op = "allow"
 err_expect = "allow"
 excessive_precision = "allow"
 expect_fun_call = "allow"
 explicit_counter_loop = "allow"
 field_reassign_with_default = "allow"
 identity_op = "allow"
-if_same_then_else = "allow"
 inconsistent_digit_grouping = "allow"
 int_plus_one = "allow"
 items_after_test_module = "allow"
@@ -83,7 +81,6 @@ manual_range_patterns = "allow"
 manual_repeat_n = "allow"
 match_like_matches_macro = "allow"
 module_inception = "allow"
-modulo_one = "allow"
 needless_borrow = "allow"
 needless_borrows_for_generic_args = "allow"
 needless_late_init = "allow"
@@ -95,7 +92,6 @@ neg_cmp_op_on_partial_ord = "allow"
 new_without_default = "allow"
 op_ref = "allow"
 option_as_ref_deref = "allow"
-possible_missing_else = "allow"
 precedence = "allow"
 redundant_closure = "allow"
 redundant_field_names = "allow"
@@ -105,7 +101,6 @@ should_implement_trait = "allow"
 single_element_loop = "allow"
 single_match = "allow"
 single_range_in_vec_init = "allow"
-suspicious_assignment_formatting = "allow"
 too_many_arguments = "allow"
 type_complexity = "allow"
 unnecessary_cast = "allow"
@@ -118,14 +113,13 @@ unusual_byte_groupings = "allow"
 upper_case_acronyms = "allow"
 useless_conversion = "allow"
 useless_vec = "allow"
-while_immutable_condition = "allow"
 
 [lints]
 workspace = true
 
 [features]
 default = ["gpu", "cuda"]
-player = ["fvid-codecs/player", "dep:fvid-opus", "dep:pollster", "dep:naga", "dep:eframe", "dep:rfd", "dep:fvid-platform", "dep:cpal", "dep:symphonia", "videotoolbox", "fvid-vt?/metal", "fvid-media/player", "fvid-media/http-input"]
+player = ["fvid-codecs/player", "dep:fvid-opus", "dep:pollster", "dep:naga", "dep:eframe", "dep:rfd", "dep:cpal", "dep:symphonia", "videotoolbox", "fvid-vt?/metal", "fvid-media/player", "fvid-media/http-input"]
 # Hardware decode and H.264/HEVC encode through VideoToolbox; a no-op off macOS.
 videotoolbox = ["dep:fvid-vt", "fvid-vt?/metal"]
 cuda = ["dep:fvid-cuda"]
@@ -145,7 +139,7 @@ fvid-codecs = { path = "crates/fvid-codecs" }
 fvid-opus = { path = "crates/fvid-opus", optional = true }
 fvid-media-info = { path = "crates/fvid-media-info" }
 fvid-control = { path = "crates/fvid-control" }
-fvid-platform = { path = "crates/fvid-platform", optional = true }
+fvid-platform = { path = "crates/fvid-platform" }
 eframe = { version = "0.36", optional = true }
 rfd = { version = "0.17.2", optional = true }
 cpal = { version = "0.15", optional = true }
@@ -164,9 +158,9 @@ tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", 
 axum = { version = "0.8", optional = true }
 serde = { version = "1", optional = true, features = ["derive"] }
 
-# themoretheless/airbug release branch (publish=false crates → git).
-airbug-err = { git = "https://github.com/themoretheless/airbug", branch = "release", optional = true }
-airbug-otel = { git = "https://github.com/themoretheless/airbug", branch = "release", optional = true }
+# themoretheless/airbug release commit (publish=false crates → git).
+airbug-err = { git = "https://github.com/themoretheless/airbug", rev = "06b74ea57c516aaea49c7a5ccce55b220199fdb8", optional = true }
+airbug-otel = { git = "https://github.com/themoretheless/airbug", rev = "06b74ea57c516aaea49c7a5ccce55b220199fdb8", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 fvid-vt = { path = "crates/fvid-vt", optional = true }
@@ -177,8 +171,8 @@ symphonia = { version = "0.6", default-features = false, features = ["mp3", "mp2
 fvid-opus = { path = "crates/fvid-opus" }
 pollster = "0.4"
 naga = { version = "=30.0.1", features = ["wgsl-in", "glsl-out", "hlsl-out", "spv-out", "msl-out"] }
-airbug = { git = "https://github.com/themoretheless/airbug", branch = "release" }
-airbug-bench = { git = "https://github.com/themoretheless/airbug", branch = "release", features = ["macros"] }
+airbug = { git = "https://github.com/themoretheless/airbug", rev = "06b74ea57c516aaea49c7a5ccce55b220199fdb8" }
+airbug-bench = { git = "https://github.com/themoretheless/airbug", rev = "06b74ea57c516aaea49c7a5ccce55b220199fdb8", features = ["macros"] }
 
 [[bench]]
 name = "ffmpeg_compare"
@@ -204,6 +198,120 @@ required-features = ["player"]
 # Drives the audio readers and decoders, which only exist with the player feature.
 [[test]]
 name = "native_container_audio"
+path = "tests/native_container_audio.rs"
+required-features = ["player"]
+
+[[test]]
+name = "native_media_play_cli"
+path = "tests/native_media_play_cli.rs"
+
+[[test]]
+name = "native_export"
+path = "tests/native_export.rs"
+
+[[test]]
+name = "resident"
+path = "tests/resident.rs"
+
+[[test]]
+name = "byte_shaders"
+path = "tests/byte_shaders.rs"
+
+[[test]]
+name = "gpu_shader"
+path = "tests/gpu_shader.rs"
+
+[[test]]
+name = "gpu_integration"
+path = "tests/gpu_integration.rs"
+
+[[test]]
+name = "hardware_decode"
+path = "tests/hardware_decode.rs"
+
+[[test]]
+name = "shader_export_cli"
+path = "tests/shader_export_cli.rs"
+required-features = ["player"]
+
+[[test]]
+name = "hevc_separate_colour_planes"
+path = "tests/hevc_separate_colour_planes.rs"
+
+[[test]]
+name = "hevc_separate_colour_planes_high_inter"
+path = "tests/hevc_separate_colour_planes_high_inter.rs"
+
+[[test]]
+name = "av1_tile_list"
+path = "tests/av1_tile_list.rs"
+
+[[test]]
+name = "aac_fill_extensions"
+path = "tests/aac_fill_extensions.rs"
+
+[[test]]
+name = "aac_height_layouts"
+path = "tests/aac_height_layouts.rs"
+
+[[test]]
+name = "aac_pulse_bands"
+path = "tests/aac_pulse_bands.rs"
+
+[[test]]
+name = "aac_top_configuration"
+path = "tests/aac_top_configuration.rs"
+
+[[test]]
+name = "suite_core_0"
+path = "tests/suite_core_0.rs"
+
+[[test]]
+name = "suite_core_1"
+path = "tests/suite_core_1.rs"
+
+[[test]]
+name = "suite_core_2"
+path = "tests/suite_core_2.rs"
+
+[[test]]
+name = "suite_core_3"
+path = "tests/suite_core_3.rs"
+
+[[test]]
+name = "suite_core_4"
+path = "tests/suite_core_4.rs"
+
+[[test]]
+name = "suite_core_5"
+path = "tests/suite_core_5.rs"
+
+[[test]]
+name = "suite_core_6"
+path = "tests/suite_core_6.rs"
+
+[[test]]
+name = "suite_core_7"
+path = "tests/suite_core_7.rs"
+
+[[test]]
+name = "suite_player_0"
+path = "tests/suite_player_0.rs"
+required-features = ["player"]
+
+[[test]]
+name = "suite_player_1"
+path = "tests/suite_player_1.rs"
+required-features = ["player"]
+
+[[test]]
+name = "suite_player_2"
+path = "tests/suite_player_2.rs"
+required-features = ["player"]
+
+[[test]]
+name = "suite_player_3"
+path = "tests/suite_player_3.rs"
 required-features = ["player"]
 
 [[bin]]

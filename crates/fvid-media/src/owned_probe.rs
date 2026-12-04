@@ -620,7 +620,13 @@ pub fn probe_ogg_from_file_with_options(
     }
     .read_to_end(&mut bytes)
     .map_err(|e| e.to_string())?;
-    let ogg = crate::owned_ogg::Ogg::parse(&bytes, &limits).map_err(|e| e.to_string())?;
+    let max_packet = options
+        .max_controlled_bytes
+        .map_or(options.max_packet_bytes, |limit| {
+            options.max_packet_bytes.min(limit)
+        });
+    let ogg = crate::owned_ogg::Ogg::parse_bounded(&bytes, &limits, max_packet)
+        .map_err(|e| e.to_string())?;
     drop(bytes);
     if ogg
         .chains()

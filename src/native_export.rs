@@ -1855,14 +1855,15 @@ fn export_pcm_selected(    source: &Path,
         return Err(invalid("native audio channel conversion supports mono/stereo downmix or 1..=8 channel upmix from mono/stereo"));
     }
     if output_channels != input_channels {
-        if unknown_pcm_layout {return Err(invalid("PCM channel conversion requires a known speaker layout"));}
         if !(1..=8).contains(&input_channels) { return Err(invalid("native audio rematrixing supports 1..=8 input channels")); }
-        if native_mask.is_some_and(|mask| !((input_channels <= 2 && mask == 0) || (mask != 0 && fvid_media::owned_pcm_channels::rematrix_layout_supported(input_channels, mask)))) {return Err(invalid("native audio rematrixing requires a supported speaker layout"));}
+        if !fvid_media::owned_pcm_channels::rematrix_layout_supported(input_channels, native_mask.unwrap_or(0)) {
+            return Err(invalid("native audio rematrixing requires a supported speaker layout"));
+        }
         if let Some((_, info)) = &wave { info.validate_rematrix()?; }
     }
     let output_mask = match &wave {
         _ if unknown_pcm_layout && output_channels == input_channels => 0,
-        Some((_, info)) if output_channels == input_channels => info.channel_mask,
+        Some((_, info)) if output_channels == input_channels => info.effective_channel_mask(),
         _ if output_channels == input_channels && native_mask.is_some() => native_mask.unwrap(),
         _ => fvid_media::owned_pcm_channels::standard_mask(output_channels)
             .map(|m| m as u32)
@@ -2175,15 +2176,13 @@ fn export_pcm_selected(    source: &Path,
         None
     };
     let effective_input_mask = if let Some((_, info)) = &wave {
-        if info.channel_mask != 0 {
-            info.channel_mask
-        } else {
-            fvid_media::owned_pcm_channels::standard_mask(input_channels).unwrap_or(0) as u32
-        }
-    } else if let Some(mask) = native_mask.filter(|&m| m != 0) {
+        info.effective_channel_mask()
+    } else if let Some(mask) = native_mask {
         mask
-    } else {
+    } else if input_channels <= 2 {
         fvid_media::owned_pcm_channels::standard_mask(input_channels).unwrap_or(0) as u32
+    } else {
+        0
     };
     if let Some((_, info)) = &wave
         && let Some(limit) = options.and_then(|o| o.max_controlled_bytes)

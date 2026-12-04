@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 //! FVid media layer. Owned operation contracts are available without libav.
 //! Public operations always use owned implementations; FFmpeg is benchmark-only.
 mod input_policy;
@@ -16,22 +18,28 @@ pub use owned_hw_decode::decode_video_cuda;
 pub mod owned_avc_annexb;
 pub mod owned_hevc_annexb;
 #[cfg(feature = "native-cuda")]
+#[allow(unsafe_code)]
 pub mod owned_nvdec_avc;
 #[cfg(feature = "native-cuda")]
+#[allow(unsafe_code)]
 pub mod owned_nvdec_hevc;
 #[cfg(feature = "native-cuda")]
+#[allow(unsafe_code)]
 pub mod owned_nvdec_hevc_decoder;
 #[cfg(feature = "native-cuda")]
 pub mod owned_nvdec_hevc_mp4;
 #[cfg(feature = "native-cuda")]
 pub mod owned_nvdec_source;
 #[cfg(feature = "native-cuda")]
+#[allow(unsafe_code)]
 pub mod owned_nvdec_avc_decoder;
 #[cfg(feature = "native-cuda")]
 pub mod owned_nvdec_mp4;
 #[cfg(feature = "native-cuda")]
+#[allow(unsafe_code)]
 pub mod owned_nvdec_movie;
 #[cfg(feature = "native-cuda")]
+#[allow(unsafe_code)]
 pub mod owned_nvenc_movie;
 pub mod owned_capabilities;
 pub mod owned_expression;
@@ -135,6 +143,7 @@ pub use owned_audio_export::{
 
 pub mod owned_wave_metadata;
 
+#[allow(unsafe_code)]
 pub mod owned_budget;
 pub use owned_budget::{parse_max_memory_mib, parse_max_rss_mib};
 
@@ -325,6 +334,7 @@ pub mod owned_container_loudnorm;
 
 pub mod owned_mp4_probe;
 
+#[allow(unsafe_code)]
 mod owned_backend_error;
 
 pub mod owned_framestep;

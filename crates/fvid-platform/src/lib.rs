@@ -66,3 +66,237 @@ pub fn background_preparation_thread() {
         if status != 0 { eprintln!("FVid: preparation thread QoS request failed ({status})"); }
     }
 }
+
+/// Query currently available physical memory without spawning external subprocesses.
+pub fn available_memory() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = info
+            .lines()
+            .find(|line| line.starts_with("MemAvailable:"))?;
+        return line
+            .split_whitespace()
+            .nth(1)?
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(1024);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct VmStatistics64 {
+            free_count: u32,
+            active_count: u32,
+            inactive_count: u32,
+            wire_count: u32,
+            zero_fill_count: u64,
+            reactivations: u64,
+            pageins: u64,
+            pageouts: u64,
+            faults: u64,
+            cow_faults: u64,
+            lookups: u64,
+            hits: u64,
+            purges: u64,
+            purgeable_count: u32,
+            speculative_count: u32,
+            decompressions: u64,
+            compressions: u64,
+            swapins: u64,
+            swapouts: u64,
+            compressor_page_count: u32,
+            throttled_count: u32,
+            external_page_count: u32,
+            internal_page_count: u32,
+            total_uncompressed_pages_in_compressor: u64,
+        }
+        const HOST_VM_INFO64: i32 = 4;
+        const HOST_VM_INFO64_COUNT: u32 =
+            (std::mem::size_of::<VmStatistics64>() / std::mem::size_of::<i32>()) as u32;
+        unsafe extern "C" {
+            fn mach_host_self() -> u32;
+            fn host_page_size(host: u32, out_page_size: *mut usize) -> i32;
+            fn host_statistics64(
+                host: u32,
+                flavor: i32,
+                host_info_out: *mut i32,
+                host_info_out_cnt: *mut u32,
+            ) -> i32;
+        }
+        let mut page_size = 0usize;
+        let mut stats = VmStatistics64::default();
+        let mut count = HOST_VM_INFO64_COUNT;
+        // SAFETY: `mach_host_self` returns the Mach port for the current host;
+        // `stats` and `page_size` are properly aligned stack locals matching XNU's ABI.
+        let ok = unsafe {
+            let host = mach_host_self();
+            host_page_size(host, &mut page_size) == 0
+                && host_statistics64(
+                    host,
+                    HOST_VM_INFO64,
+                    (&raw mut stats).cast::<i32>(),
+                    &mut count,
+                ) == 0
+        };
+        if !ok || page_size == 0 {
+            return None;
+        }
+        let pages = u64::from(stats.free_count).checked_add(u64::from(stats.inactive_count))?;
+        return pages.checked_mul(page_size as u64);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            length: u32,
+            memory_load: u32,
+            total_phys: u64,
+            avail_phys: u64,
+            total_page_file: u64,
+            avail_page_file: u64,
+            total_virtual: u64,
+            avail_virtual: u64,
+            avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut status = MemoryStatusEx {
+            length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            memory_load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page_file: 0,
+            avail_page_file: 0,
+            total_virtual: 0,
+            avail_virtual: 0,
+            avail_extended_virtual: 0,
+        };
+        // SAFETY: `status` is initialized with `dwLength = sizeof(MEMORYSTATUSEX)`.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        return (ok != 0 && status.avail_phys > 0).then_some(status.avail_phys);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    None
+}
+
+/// Atomically rename `from` to `to`, failing with `AlreadyExists` if `to` already exists.
+pub fn rename_noreplace(from: & std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        const RENAME_EXCL: u32 = 0x0000_0004;
+        unsafe extern "C" {
+            fn renamex_np(from: *const i8, to: *const i8, flags: u32) -> i32;
+        }
+        let c_from = CString::new(from.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        let c_to = CString::new(to.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        // SAFETY: Both paths are valid NUL-terminated C strings; `RENAME_EXCL`
+        // atomically fails with `EEXIST` instead of unlinking an existing target.
+        let rc = unsafe { renamex_np(c_from.as_ptr(), c_to.as_ptr(), RENAME_EXCL) };
+        return if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        const AT_FDCWD: i32 = -100;
+        const RENAME_NOREPLACE: u32 = 1;
+        unsafe extern "C" {
+            fn renameat2(
+                olddirfd: i32,
+                oldpath: *const std::ffi::c_char,
+                newdirfd: i32,
+                newpath: *const std::ffi::c_char,
+                flags: u32,
+            ) -> i32;
+        }
+        let c_from = CString::new(from.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        let c_to = CString::new(to.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        // SAFETY: Valid C strings with AT_FDCWD and RENAME_NOREPLACE.
+        let rc = unsafe {
+            renameat2(
+                AT_FDCWD,
+                c_from.as_ptr(),
+                AT_FDCWD,
+                c_to.as_ptr(),
+                RENAME_NOREPLACE,
+            )
+        };
+        return if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        };
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        const MOVEFILE_COPY_ALLOWED: u32 = 0x2;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+        }
+        if from.as_os_str().as_encoded_bytes().contains(&0)
+            || to.as_os_str().as_encoded_bytes().contains(&0)
+        {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        let w_from: Vec<u16> = from.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let w_to: Vec<u16> = to.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SAFETY: Valid NUL-terminated UTF-16 paths; omitting MOVEFILE_REPLACE_EXISTING
+        // guarantees an atomic failure when `to` already exists.
+        let ok = unsafe { MoveFileExW(w_from.as_ptr(), w_to.as_ptr(), MOVEFILE_COPY_ALLOWED) };
+        return if ok != 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        };
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    {
+        if to.symlink_metadata().is_ok() {
+            return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+        }
+        std::fs::rename(from, to)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn available_memory_returns_positive_bytes_without_subprocess() {
+        let avail = available_memory().expect("available memory query succeeds");
+        assert!(avail > 0);
+    }
+    #[test]
+    fn rename_noreplace_refuses_existing_target() {
+        let dir = std::env::temp_dir().join(format!("fvid-platform-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src");
+        let dst = dir.join("dst");
+        std::fs::write(&src, b"new").unwrap();
+        std::fs::write(&dst, b"old").unwrap();
+        let err = rename_noreplace(&src, &dst).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&dst).unwrap(), b"old");
+        std::fs::remove_file(&dst).unwrap();
+        rename_noreplace(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

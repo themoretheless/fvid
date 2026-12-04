@@ -1,0 +1,39 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: themoretheless/.github/.github/actions/setup-rust@a6c40a906bc786a3668362d270ca95212b5bffce # v1
+        with:
+          rust-toolchain: "1.98.1"
+          components: clippy
+      - name: Clippy across macOS VideoToolbox, player, MCP, and airbug features
+        run: |
+          cargo clippy --locked --no-default-features --features media,player,videotoolbox,mcp,airbug --all-targets -- -D warnings
+          cargo clippy --locked -p fvid-vt -p fvid-platform --all-targets -- -D warnings
+      - name: VideoToolbox, platform, and camera FFI unit tests
+        run: |
+          cargo test --locked -p fvid-vt --lib
+          cargo test --locked -p fvid-platform --lib
+          cargo test --locked --manifest-path crates/fvid-camera-ffi/Cargo.toml --lib
+      - name: macOS camera signing and Swift/Rust bridge qualification
+        run: |
+          python3 scripts/test_camera_signing.py
+          python3 scripts/test_macos_camera_bridge.py
+          python3 scripts/build_macos_camera.py --profile dev --output target/FVidCamera-ci.app

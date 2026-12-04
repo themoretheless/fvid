@@ -1,6 +1,6 @@
 # Fvid: архитектура Rust-медиадвижка
 
-Статус: проект архитектуры, 5 сентября 2026 (Asia/Tbilisi). Реализованы Y4M-конвейер, GPU-фильтры через Metal/Vulkan/DX12/GL и отдельный CUDA-адаптер: [статус GPU](GPU.md). Затем добавлен [native media adapter](MEDIA.md) с remux, strict trim/concat и decode→crop→FFV1. Граф общего назначения и codec/device interop ниже остаются предлагаемыми контрактами. [Матрица функций](FEATURE_MATRIX.md) различает реализацию и roadmap.
+Статус: актуальная архитектура workspace, декабрь 2026. Реализованы собственный FFmpeg-free стек контейнеров, видео/аудиокодеков и фильтров (`fvid-media`, `fvid-codecs`, `fvid-opus`), Y4M-конвейер, GPU-фильтры и [resident GPU-конвейер](GPU_RESIDENT.md) через Metal/Vulkan/DX12/GL ([статус GPU](GPU.md)), аппаратные адаптеры VideoToolbox (`fvid-vt`) и CUDA NVDEC/NVENC (`fvid-cuda`), интерактивный плеер (`player`), HTTP/HLS-источники, MCP-сервер (`mcp`) и виртуальная камера macOS (`fvid-camera-ffi` + CoreMediaIO CameraExtension). Граф общего назначения остаётся следующим этапом развития; [матрица функций](FEATURE_MATRIX.md) различает реализацию и roadmap.
 
 ## Решение
 
@@ -10,7 +10,7 @@
 
 Создаём компактное Rust-ядро с проверяемыми контрактами кадров, времени, памяти и выполнения. Вокруг него — заменяемые адаптеры контейнеров, кодеков и устройств. Цель первой полноценной версии: локальный экспорт и пакетная обработка обычных видеофайлов с объяснимым планом выполнения и контролируемыми ресурсами. Real-time и монтажное превью разделяют модель медиа, но получают собственные политики исполнения.
 
-Требование к целевой архитектуре: контейнеры и кодеки реализуются в библиотеке FVid; FFmpeg используется только для бенчмарков. Сторонние декодеры и обёртки над libav не заменяют собственную реализацию. Текущий legacy `fvid-media` этому требованию не соответствует и ещё не удалён. Независимый `fvid play` использует `fvid::playback` и не подключает этот адаптер. Сейчас он поддерживает только несжатое Y4M; собственных H.264/H.265/AAC пока нет. Этапы перехода и проверенные ограничения описаны в [NATIVE_PLAYBACK.md](NATIVE_PLAYBACK.md).
+Контейнеры, фильтры и кодеки реализованы непосредственно в workspace FVid без зависимости от `libav*`: `fvid-codecs` и `fvid-opus` содержат безопасные декодеры/кодеры (`#![forbid(unsafe_code)]`), а `fvid-media` реализует демультиплексирование, мультиплексирование, фильтры, расчёт громкости/нормализацию и экспорт (`#![deny(unsafe_code)]`). FFmpeg допускается исключительно в изолированных ручных бенчмарках (`benches/ffmpeg_*`), что автоматически контролируется `scripts/check_native_dependencies.py`. Интерактивный `fvid play` / `fvid-player` использует `fvid::playback` поверх собственных декодеров и RT-safe аудиовывода; этапы развития и проверенные ограничения описаны в [NATIVE_PLAYBACK.md](NATIVE_PLAYBACK.md).
 
 Исследован ландшафт **633 репозиториев, включая FFmpeg**: 632 конкурента, компонента и смежных продукта. Это не 632 взаимозаменяемых аналога. Для 630 есть README; в 18 проектах предметно просмотрены выбранные участки 33 файлов. Остальные прошли ручной отбор по метаданным и автоматический поиск архитектурных сигналов в README. [Методика и ограничения](../research/REPORT.md), [полный каталог](../research/CATALOG.md), [предметные выводы с исходниками](../research/FINDINGS.md).
 
@@ -60,7 +60,7 @@ flowchart TD
 | `io`, `formats`, `codecs`, `filters` | Реальные узлы и адаптеры | Устройство интерфейса пользователя |
 | `diagnostics` | Ошибки, трассировка, профили, explain | Исполнение стороннего кода |
 
-Выделение в workspace-crates оправдано для `core`, `runtime`, CPU-фильтров, платформенных/FFI-backend и CLI, когда реальные зависимости начнут различаться. Backend не должен протаскивать FFmpeg, Tokio или wgpu в зависимости ядра. Практическая карта существующих и целевых границ, SOLID/DRY правила и порядок извлечения crates вынесены в [`LIBRARY_STRUCTURE.md`](LIBRARY_STRUCTURE.md). Первые шаги уже сделаны на уровне модулей: Y4M API выделен в `src/y4m.rs`; общие ошибки/аллокация/планирование worker'ов — в отдельных модулях; playback разложен по доменным каталогам с новыми сгруппированными путями и сохранением root API. Это всё ещё один Cargo crate; независимость и features ещё нужно проверить сборками `cargo test -p ...` после появления реальных package boundaries.
+Рабочее пространство разделено на специализированные Cargo-пакеты: безопасное ядро и фасад (`fvid`, `fvid-codecs`, `fvid-opus`, `fvid-control`, `fvid-media-info` под `#![forbid(unsafe_code)]`), слой медиаопераций (`fvid-media` под `#![deny(unsafe_code)]` с точечным допуском только на границе ОС/CUDA FFI) и изолированные платформенные/SIMD/FFI-пакеты (`fvid-cpu`, `fvid-platform`, `fvid-vt`, `fvid-cuda`, а также отдельный `staticlib`-пакет `fvid-camera-ffi`). Карта пакетов, правила SOLID/DRY и границы `unsafe` приведены в [`LIBRARY_STRUCTURE.md`](LIBRARY_STRUCTURE.md).
 
 ## Контракт медиа
 
@@ -123,7 +123,7 @@ Errors: `InvalidInput`, `UnsupportedCapability`, `BudgetExceeded`, `CorruptPacke
 
 Собираем per-node compute/wait time, queue bytes/time, CPU↔GPU transfer bytes, materialization count, live dropped/late frames, peak controlled memory, cancellation/drain time. События имеют версию схемы. Логи не вызывают блокировку аудиоколбэка; экспорт телеметрии работает вне критического пути. Метрики можно отключить, overhead измеряется.
 
-Для файлового output: staging в том же каталоге, корректный finalize, атомарная публикация без перезаписи существующего файла. Crash durability требует отдельного fsync файла и каталога, где ОС поддерживает нужные гарантии; atomic visibility не означает сохранность при потере питания. В прототипе есть только no-clobber publication через hard link, без fsync.
+Для файлового output: staging во временный файл с `create_new(true)` в том же каталоге, `flush` + `sync_all`, атомарная no-clobber публикация через `fvid_platform::rename_noreplace` (`renamex_np(RENAME_EXCL)` на macOS, `renameat2(RENAME_NOREPLACE)` на Linux, `MoveFileExW` без `MOVEFILE_REPLACE_EXISTING` на Windows) и синхронизация родительского каталога на Unix. Существующий целевой файл никогда не перезаписывается.
 
 ## Откуда перенимаем решения
 

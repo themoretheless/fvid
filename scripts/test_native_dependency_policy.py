@@ -25,7 +25,15 @@ class OrdinaryTestPolicy(unittest.TestCase):
     def test_inline_crate_and_root_sources_are_audited_but_benchmarks_are_separate(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
-            for name in ["src/main.rs", "crates/sample/src/lib.rs", "crates/sample/tests/acceptance.rs"]:
+            for name in [
+                "build.rs",
+                "src/main.rs",
+                "examples/demo.rs",
+                "crates/sample/build.rs",
+                "crates/sample/src/lib.rs",
+                "crates/sample/tests/acceptance.rs",
+                "crates/sample/examples/tool.rs",
+            ]:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('Command::new("ffmpeg");')
@@ -33,8 +41,8 @@ class OrdinaryTestPolicy(unittest.TestCase):
             bench.parent.mkdir(parents=True)
             bench.write_text('Command::new("ffmpeg");')
             paths, failures = guard.audit_ordinary_tests(root)
-            self.assertEqual(len(paths), 3)
-            self.assertEqual(len(failures), 3)
+            self.assertEqual(len(paths), 7)
+            self.assertEqual(len(failures), 7)
 
     def test_saved_oracles_and_own_cli_are_allowed(self):
         source = '''// Reference bytes were generated using ffmpeg.

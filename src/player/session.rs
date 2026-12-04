@@ -448,15 +448,20 @@ impl Player {
             let progress = self.open_progress.clone().map(|send| fvid_media::ProgressHook::new(move |event| {
                 let _ = send.send(OpenProgress::Download(event.payload_bytes));
             }));
-            let options = fvid_media::owned_http::DownloadOptions { progress, cancel: self.network_cancel.as_ref().map(|cancel|cancel.0.clone()), ..Default::default() };
+            let options = fvid_media::owned_http::DownloadOptions {
+                max_bytes: Some(8 << 30),
+                progress,
+                cancel: self.network_cancel.as_ref().map(|cancel| cancel.0.clone()),
+                ..Default::default()
+            };
             Some(fvid_media::owned_http::DownloadedInput::download_media(path.to_str().unwrap(), &options)
                 .map_err(|error| crate::invalid(&error))?)
         } else {
             self.network_input.as_ref().filter(|input|input.path() == path).cloned()
         };
         let local = input.as_ref().map_or_else(||path.clone(),|input|input.path().to_owned());
-        self.open_local(local)?;
         self.network_input = input;
+        self.open_local(local)?;
         if remote {
             self.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         }
@@ -472,7 +477,13 @@ impl Player {
         // Start every source through a bounded streaming lead. Do not read
         // the whole file or probe an unrelated cold range before decoding.
         let prepared = self.prepared_source.take().and_then(|receiver| receiver.recv().ok());
-        let (source, spool) = if let Some(Ok(source)) = prepared {
+        let already_local_temp = self
+            .network_input
+            .as_ref()
+            .is_some_and(|input| input.path() == path);
+        let (source, spool) = if already_local_temp {
+            (crate::playback_spool::Source::Plain(std::fs::File::open(&path)?), None)
+        } else if let Some(Ok(source)) = prepared {
             source
         } else {
             prepare_source(&path, &std::sync::atomic::AtomicBool::new(false))?

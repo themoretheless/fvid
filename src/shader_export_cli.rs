@@ -292,7 +292,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         RawFrame::Surface { surface, .. } => [surface.width(), surface.height()],
         RawFrame::Yuv { width, height, .. } => [*width, *height],
         RawFrame::Planar8(frame) => [frame.width, frame.height],
-        _ => return Err("decoder did not return a native surface".into()),
+        RawFrame::Planar(frame) => [frame.frame.width, frame.frame.height],
+        _ => return Err("decoder did not return a native surface or planar frame".into()),
     };
     let upright = if matches!(rotation, 90 | 270) {
         [h, w]
@@ -449,6 +450,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                             output_size,
                         )?
                     }
+                    RawFrame::Planar(frame) => renderer.render_packed_sized(
+                        &device,
+                        &queue,
+                        &frame,
+                        serial,
+                        grade,
+                        output_size,
+                    )?,
                     _ => {
                         return Err(fvid::Error::Invalid(
                             "unexpected shader input storage".into(),

@@ -58,7 +58,7 @@ fn write_synthetic_adts(path: &std::path::Path) {
     let header: [u8; 7] = [
         0xFF,
         0xF1,
-        (1 << 6) | (3 << 2) | ((1 >> 2) & 0x01),
+        (1 << 6) | (3 << 2),
         ((1 & 0x03) << 6) | (((frame_len >> 11) & 0x03) as u8),
         ((frame_len >> 3) & 0xFF) as u8,
         (((frame_len & 0x07) << 5) as u8) | 0x1F,

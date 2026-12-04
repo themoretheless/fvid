@@ -448,7 +448,6 @@ pub fn write_video_with_tracks<W: Write + Seek>(
         }
         write(&encode(&mut encoder, frame)?)?;
     }
-    drop(write);
     for packet in additional {
         write_additional(
             &mut writer,

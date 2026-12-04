@@ -51,7 +51,12 @@ pub fn try_y4m_from_file_with_options(
         return Err("controlled memory limit must be positive".into());
     }
     crate::owned_budget::check_rss_budget(options)?;
+    use std::io::BufRead;
     let mut input = BufReader::new(file);
+    let prefix = input.fill_buf().map_err(|e| e.to_string())?;
+    if prefix.is_empty() || !prefix.starts_with(&b"YUV4MPEG2"[..prefix.len().min(9)]) {
+        return Ok(None);
+    }
     let mut header = Vec::new();
     if !crate::owned_y4m::line(&mut input, &mut header).map_err(|e| e.to_string())?
         || !header.starts_with(b"YUV4MPEG2")

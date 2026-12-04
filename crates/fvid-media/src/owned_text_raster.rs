@@ -8,6 +8,18 @@ pub struct Mask {
     pub height: usize,
     pub alpha: Vec<u8>,
 }
+/// Validate bundled font glyph coverage without allocating a frame-sized alpha mask.
+pub fn validate_glyphs(text: &str) -> Result<(), String> {
+    let font =
+        FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT).map_err(|e| e.to_string())?;
+    for ch in text.chars() {
+        let id = font.glyph_id(ch);
+        if id.0 == 0 && !ch.is_whitespace() {
+            return Err(format!("subtitle font has no glyph for {ch:?}"));
+        }
+    }
+    Ok(())
+}
 /// Center plain text at the lower edge, preserving explicit line breaks.
 /// This primitive is not an ASS layout or complex-script shaping engine.
 pub fn rasterize(text: &str, width: usize, height: usize, size: f32) -> Result<Mask, String> {

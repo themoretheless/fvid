@@ -45,6 +45,14 @@ impl MetalEncoderRenderer {
         let source = shader
             .encoder_source(depth, full_range, kr, kb)?
             .replace("fn encoder_y(", "fn fs(");
+        let parsed = naga::front::wgsl::parse_str(&source)
+            .map_err(|e| crate::invalid(&format!("invalid encoder WGSL: {e}")))?;
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&parsed)
+        .map_err(|e| crate::invalid(&format!("invalid encoder WGSL: {e}")))?;
         let formats = if depth == 8 {
             [wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm]
         } else {
@@ -53,6 +61,7 @@ impl MetalEncoderRenderer {
                 wgpu::TextureFormat::Rg16Unorm,
             ]
         };
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let gpu = build_with_source(device, formats[0], &source);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("encoder chroma"),
@@ -88,6 +97,9 @@ impl MetalEncoderRenderer {
             multiview_mask: None,
             cache: None,
         });
+        if let Some(err) = pollster::block_on(validation.pop()) {
+            return Err(crate::Error::Gpu(err.to_string()));
+        }
         Ok(Self {
             gpu,
             chroma,
@@ -150,7 +162,7 @@ impl MetalEncoderRenderer {
             IDENTITY_ADJUST,
             grade,
             0,
-        );
+        )?;
         self.render(device, queue, output_size)
     }
     /// Upload packed input once, then grade/shade/resample into a native surface.

@@ -522,35 +522,42 @@ impl<R: BufRead + Seek> NativeReader<R> {
                     let scale = u64::from(track.timescale);
                     Duration::new(ticks / scale, ((ticks % scale) * 1_000_000_000 / scale) as u32)
                 };
-                track
-                    .samples
-                    .expanded()
-                    .unwrap_or(&[])
-                    .iter()
-                    .flat_map(|sample| {
-                        ranges.iter().filter_map(move |edit| {
-                            let start = sample.pts.max(edit.media_start);
-                            let end = sample
-                                .pts
-                                .checked_add(i64::from(sample.duration))?
-                                .min(edit.media_end);
-                            if end <= start {
-                                return None;
-                            }
-                            let movie = |ticks: i64| {
-                                ticks
-                                    .checked_sub(edit.media_start)?
-                                    .checked_add(edit.movie_start)
-                            };
-                            Some((
-                                sample.offset,
-                                sample.offset.saturating_add(u64::from(sample.size)),
-                                time(movie(start)?),
-                                time(movie(end)?),
-                            ))
-                        })
-                    })
-                    .collect()
+                const MAX_CACHE_PACKETS: usize = 262_144;
+                let samples = track.samples.expanded().unwrap_or(&[]);
+                let mut out = Vec::new();
+                for sample in samples {
+                    for edit in ranges {
+                        let start = sample.pts.max(edit.media_start);
+                        let Some(end) = sample
+                            .pts
+                            .checked_add(i64::from(sample.duration))
+                            .map(|e| e.min(edit.media_end))
+                        else {
+                            continue;
+                        };
+                        if end <= start {
+                            continue;
+                        }
+                        let movie = |ticks: i64| {
+                            ticks
+                                .checked_sub(edit.media_start)?
+                                .checked_add(edit.movie_start)
+                        };
+                        let (Some(ms), Some(me)) = (movie(start), movie(end)) else {
+                            continue;
+                        };
+                        if out.len() >= MAX_CACHE_PACKETS {
+                            return out;
+                        }
+                        out.push((
+                            sample.offset,
+                            sample.offset.saturating_add(u64::from(sample.size)),
+                            time(ms),
+                            time(me),
+                        ));
+                    }
+                }
+                out
             }
             Self::Webm(reader) => reader.cache_packets(),
             Self::Y4m(_) => Vec::new(),

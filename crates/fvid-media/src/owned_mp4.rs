@@ -3942,7 +3942,8 @@ mod constant_guard_equivalence {
         ];
         for length in [0,1,2,32] {for primary in 0..3 {for samples in &shapes {
             let mut t=base.clone();t.samples=samples.clone();t.sample_descriptions[1].channels=2;t.sample_descriptions[1].bit_depth=24;t.sample_descriptions.truncate(length);
-            if primary==1 {t.channels=2;t.bit_depth=24;}if primary==2 {t.codec=*b"zzzz";}
+            if primary == 1 { t.channels = 2; t.bit_depth = 24; }
+            if primary == 2 { t.codec = *b"zzzz"; }
             let expected=if length<=1 {true}else {let header=SampleDescription::from_track(&t);!(0..t.samples.len()).any(|i|t.description_for_sample(i)!=Some(&header))};
             let result=t.ensure_constant_description();assert_eq!(result.is_ok(),expected,"catalog{length}/primary{primary}/{:?}",t.samples);
             if let Err(e)=result {assert!(e.to_string().contains("MP4 sample description changes require decoder reconfiguration"));}

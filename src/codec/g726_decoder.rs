@@ -437,6 +437,9 @@ impl G726Decoder {
     }
 }
 
+/// Maximum output samples reconstructed from a single packet (512 Ki samples = 2 MiB f32).
+const MAX_PACKET_PCM_SAMPLES: usize = 524_288;
+
 impl AudioDecode for G726Decoder {
     /// A packet is a whole number of codes, so it always comes back as one packet and the
     /// timestamps stay the caller's. Bits that cannot fill a code are left over: the
@@ -448,10 +451,28 @@ impl AudioDecode for G726Decoder {
         pts: u64,
         _duration: u64,
     ) -> crate::Result<Option<AudioPacket>> {
-        let mut out = Vec::with_capacity(data.len() * 8 / self.code_size * 4);
+        let total_bits = data
+            .len()
+            .checked_mul(8)
+            .ok_or_else(|| invalid("G.726 packet bit length overflow"))?;
+        let samples = total_bits / self.code_size;
+        if samples > MAX_PACKET_PCM_SAMPLES {
+            return Err(invalid(
+                "G.726 packet exceeds maximum decoded sample budget",
+            ));
+        }
+        let byte_len = samples
+            .checked_mul(4)
+            .ok_or_else(|| invalid("G.726 packet output size overflow"))?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(byte_len)
+            .map_err(|_| invalid("G.726 packet output allocation failed"))?;
         let mask = (1u32 << self.code_size) - 1;
         let mut position = 0usize;
-        while position + self.code_size <= data.len() * 8 {
+        while position
+            .checked_add(self.code_size)
+            .is_some_and(|end| end <= total_bits)
+        {
             // Top bit first, across the byte boundary when the code's width does not
             // divide eight; the next byte stands in as zeros where the run has none.
             let byte = position / 8;
@@ -812,5 +833,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn oversized_packet_exceeding_sample_budget_is_refused() {
+        let mut decoder = G726Decoder::new(8_000, 1, 2).unwrap();
+        let huge = vec![0u8; (super::MAX_PACKET_PCM_SAMPLES / 4) + 16];
+        let err = decoder
+            .decode_encoded(&huge, 0, 0)
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(err.contains("sample budget"), "{err}");
     }
 }

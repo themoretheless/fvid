@@ -170,16 +170,21 @@ unsafe extern "C" fn output(
     flags: u32,
     sample: CFRef,
 ) {
-    // The boxed mutex stays at a stable address until session invalidation.
-    let state = unsafe { &*refcon.cast::<Mutex<Output>>() };
-    let Ok(mut state) = state.lock() else {
+    if refcon.is_null() {
         return;
-    };
-    if code != 0 || sample.is_null() || flags & 2 != 0 || state.sample.is_some() {
-        state.error = Some(if code != 0 { code } else { -1 });
-    } else {
-        state.sample = Some(Sample(unsafe { CFRetain(sample) }));
     }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // The boxed mutex stays at a stable address until session invalidation.
+        let state = unsafe { &*refcon.cast::<Mutex<Output>>() };
+        let Ok(mut state) = state.lock() else {
+            return;
+        };
+        if code != 0 || sample.is_null() || flags & 2 != 0 || state.sample.is_some() {
+            state.error = Some(if code != 0 { code } else { -1 });
+        } else {
+            state.sample = Some(Sample(unsafe { CFRetain(sample) }));
+        }
+    }));
 }
 struct CachedFormat {
     format: Sample,

@@ -777,6 +777,7 @@ pub fn decode_matroska_audio_reader_generic<
             | "A_MPEG/L2"
             | "A_MPEG/L3"
             | "A_FLAC"
+            | "A_OPUS"
             | "A_ALAC"
     );
     if track.sample_rate != u64::from(rate)

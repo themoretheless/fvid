@@ -127,9 +127,7 @@ fn adaptive_fixture_headers_select_tile_updates_and_reference_publication() {
                     assert_eq!(h.disable_cdf_update, !adaptive);
                     shown += 1;
                 }
-                if h.show {
-                    assert_eq!(h.disable_frame_end_update, !publish);
-                } else if record["file"].as_str().unwrap().contains("-intra") {
+                if h.show || record["file"].as_str().unwrap().contains("-intra") {
                     assert_eq!(h.disable_frame_end_update, !publish);
                 } else {
                     assert!(h.disable_frame_end_update);

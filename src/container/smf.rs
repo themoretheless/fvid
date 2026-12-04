@@ -14,6 +14,9 @@
 use crate::{Result, invalid, unsupported};
 use std::time::Duration;
 
+/// Maximum score duration accepted by the SMF timeline mapper (24 hours).
+pub const MAX_TIMELINE_MICROSECONDS: u64 = 24 * 60 * 60 * 1_000_000;
+
 /// What a file plays at until a track says otherwise: 120 quarters a minute.
 pub const DEFAULT_TEMPO_MICROSECONDS: u32 = 500_000;
 /// The span of the timeline one packet carries, in microseconds.
@@ -231,7 +234,10 @@ impl SmfFile {
                     // ticks until each absolute event is published, including 29.97.
                     let numerator = u128::from(tick) * 1_000_000 * u128::from(frames_per_second_den);
                     let denominator = u128::from(frames_per_second_num) * u128::from(ticks_per_frame);
-                    u64::try_from(numerator / denominator).map_err(|_| invalid("SMF SMPTE timeline exceeds the microsecond clock"))
+                    u64::try_from(numerator / denominator)
+                        .ok()
+                        .filter(|&us| us <= MAX_TIMELINE_MICROSECONDS)
+                        .ok_or_else(|| invalid("SMF SMPTE timeline exceeds the microsecond clock"))
                 }
             }
         };
@@ -277,14 +283,21 @@ impl SmfFile {
     /// Packets to hand out: enough to cover the timeline, plus one more so a
     /// note held to the end is heard releasing rather than cut off.
     pub fn windows(&self) -> usize {
-        (self.last_microsecond / WINDOW_MICROSECONDS) as usize + 2
+        usize::try_from(self.last_microsecond / WINDOW_MICROSECONDS)
+            .unwrap_or(usize::MAX)
+            .saturating_add(2)
     }
 
     /// The packet for one window: the events inside it, each measured from this
     /// window's own start.
     pub fn window_packet(&self, index: usize) -> Vec<u8> {
-        let from = index as u64 * WINDOW_MICROSECONDS;
-        let to = from + WINDOW_MICROSECONDS;
+        let Some(from) = u64::try_from(index)
+            .ok()
+            .and_then(|idx| idx.checked_mul(WINDOW_MICROSECONDS))
+        else {
+            return Vec::new();
+        };
+        let to = from.saturating_add(WINDOW_MICROSECONDS);
         let start = self
             .events
             .partition_point(|event| event.microseconds < from);
@@ -555,7 +568,9 @@ fn tempo_segments(tempos: &[(u64, u32)], ppq: u64) -> Result<Vec<(u64, u128, u32
 
 fn checked_microseconds(scaled: u128, ppq: u64) -> Result<u64> {
     u64::try_from(scaled / u128::from(ppq))
-        .map_err(|_| invalid("SMF timeline exceeds the microsecond range"))
+        .ok()
+        .filter(|&us| us <= MAX_TIMELINE_MICROSECONDS)
+        .ok_or_else(|| invalid("SMF timeline exceeds the microsecond range"))
 }
 
 fn tick_to_microsecond(segments: &[(u64, u128, u32)], ppq: u64, tick: u64) -> Result<u64> {
@@ -1162,5 +1177,15 @@ mod tests {
         record[5] = 0;
         assert!(read_window(&record).is_ok());
         assert!(read_window(&[9, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
+
+        // Extreme tick accumulation beyond MAX_TIMELINE_MICROSECONDS (24h) is refused cleanly.
+        let mut huge = Vec::new();
+        huge.extend_from_slice(&[0x00, 0xFF, 0x51, 0x03, 0xFF, 0xFF, 0xFF]);
+        for _ in 0..8 {
+            huge.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0x7F, 0x90, 60, 100]);
+        }
+        huge.extend_from_slice(&end_of_track(0));
+        let extreme = [header(0, 1, 1), track(&huge)].concat();
+        assert!(SmfFile::parse(&extreme, &Limits::default()).is_err());
     }
 }

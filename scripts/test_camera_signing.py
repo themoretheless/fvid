@@ -13,13 +13,24 @@ class Profiles(unittest.TestCase):
                 'ExpirationDate':datetime.datetime(2030,1,1), 'Entitlements':{
                     'com.apple.application-identifier':'OLDPREFIX1.org.fvid.camera',
                     'com.apple.developer.team-identifier':'TEAM123456',
-                    'com.apple.developer.system-extension.install':True}}
+                    'com.apple.developer.system-extension.install':True,
+                    'com.apple.security.application-groups':['OLDPREFIX1.org.fvid.camera']}}
     def test_legacy_prefix_is_independent_from_team(self):
         value=validated_entitlements(self.profile(),'TEAM123456','org.fvid.camera')
         self.assertEqual(value['com.apple.application-identifier'],'OLDPREFIX1.org.fvid.camera')
     def test_wildcard_resolves_to_concrete_bundle(self):
         value=self.profile();value['Entitlements']['com.apple.application-identifier']='OLDPREFIX1.*'
         self.assertEqual(validated_entitlements(value,'TEAM123456','org.fvid.camera.extension')['com.apple.application-identifier'],'OLDPREFIX1.org.fvid.camera.extension')
+    def test_extension_requires_authorized_application_groups_for_cmio_mach_service(self):
+        for bad_groups in [None, [], ['OTHERPREFIX.org.fvid.camera'], ['TEAM123456']]:
+            value = self.profile()
+            value['Entitlements']['com.apple.application-identifier'] = 'OLDPREFIX1.org.fvid.camera.extension'
+            if bad_groups is None:
+                value['Entitlements'].pop('com.apple.security.application-groups', None)
+            else:
+                value['Entitlements']['com.apple.security.application-groups'] = bad_groups
+            with self.subTest(groups=bad_groups), self.assertRaises(ValueError):
+                validated_entitlements(value, 'TEAM123456', 'org.fvid.camera.extension')
     def test_wrong_team_bundle_expiry_and_missing_install_authorization(self):
         for change in ['team','bundle','expiry','install','entitlement_team']:
             value=self.profile()

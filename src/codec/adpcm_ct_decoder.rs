@@ -100,6 +100,9 @@ impl AdpcmCtDecoder {
     }
 }
 
+/// Maximum output samples reconstructed from a single packet (512 Ki samples = 2 MiB f32).
+const MAX_PACKET_PCM_SAMPLES: usize = 524_288;
+
 impl AudioDecode for AdpcmCtDecoder {
     /// A packet is any number of whole bytes, each of which is two samples, so it always
     /// comes back as one packet and the timestamps stay the caller's. The reference ends
@@ -110,7 +113,19 @@ impl AudioDecode for AdpcmCtDecoder {
         pts: u64,
         _duration: u64,
     ) -> crate::Result<Option<AudioPacket>> {
-        let mut out = Vec::with_capacity(data.len() * 2 * 4);
+        let samples = data
+            .len()
+            .checked_mul(2)
+            .filter(|&n| n <= MAX_PACKET_PCM_SAMPLES)
+            .ok_or_else(|| {
+                invalid("Creative ADPCM packet exceeds maximum decoded sample budget")
+            })?;
+        let byte_len = samples
+            .checked_mul(4)
+            .ok_or_else(|| invalid("Creative ADPCM packet output size overflow"))?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(byte_len)
+            .map_err(|_| invalid("Creative ADPCM packet output allocation failed"))?;
         for &byte in data {
             for code in [byte >> 4, byte & 0x0F] {
                 let sample = self.expand(code);

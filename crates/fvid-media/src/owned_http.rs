@@ -9,6 +9,88 @@ use std::{
     time::Duration,
 };
 type Result<T> = std::result::Result<T, String>;
+/// Maximum HLS manifest text size read into memory (4 MiB).
+const MAX_MANIFEST_BYTES: u64 = 4 << 20;
+/// Maximum nested HLS master playlist hops.
+const MAX_MASTER_HOPS: usize = 4;
+/// Maximum HLS segments accepted in one finite playlist.
+const MAX_HLS_SEGMENTS: usize = 16_384;
+
+fn is_non_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64)
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || v6.to_ipv4_mapped().is_some_and(|v4| is_non_public_ip(std::net::IpAddr::V4(v4)))
+        }
+    }
+}
+
+fn is_local_or_private_url(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let trimmed = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(host);
+    if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
+        return is_non_public_ip(ip);
+    }
+    host.eq_ignore_ascii_case("localhost")
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+}
+
+fn validate_transition(from: &reqwest::Url, to: &reqwest::Url) -> Result<()> {
+    if !matches!(to.scheme(), "http" | "https") {
+        return Err("HTTP redirect target must use http or https".into());
+    }
+    if from.scheme() == "https" && to.scheme() == "http" {
+        return Err("HTTPS downgrade to HTTP is refused".into());
+    }
+    if !is_local_or_private_url(from) && is_local_or_private_url(to) {
+        return Err("public HTTP URL cannot redirect or reference private/loopback host".into());
+    }
+    Ok(())
+}
+
+fn build_client(timeout: Duration, initial_private: bool) -> Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(timeout.min(Duration::from_secs(10)))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("too many HTTP redirects");
+            }
+            let next = attempt.url();
+            if !matches!(next.scheme(), "http" | "https") {
+                return attempt.error("HTTP redirect target must use http or https");
+            }
+            if let Some(prev) = attempt.previous().last()
+                && prev.scheme() == "https"
+                && next.scheme() == "http"
+            {
+                return attempt.error("HTTPS downgrade to HTTP is refused");
+            }
+            if !initial_private && is_local_or_private_url(next) {
+                return attempt.error("public HTTP URL cannot redirect to private/loopback host");
+            }
+            attempt.follow()
+        }))
+        .build()
+        .map_err(|error| error.without_url().to_string())
+}
+
 #[derive(Clone, Debug)]
 pub struct DownloadOptions {
     pub timeout: Duration,
@@ -58,12 +140,24 @@ impl DownloadedInput {
         if options.timeout.is_zero() {
             return Err("HTTP input timeout must be positive".into());
         }
-        let client = reqwest::blocking::Client::builder()
-            .timeout(options.timeout)
-            .connect_timeout(options.timeout.min(Duration::from_secs(10)))
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .build()
-            .map_err(|error| error.without_url().to_string())?;
+        let client = build_client(options.timeout, is_local_or_private_url(&url))?;
+        Self::download_with_client(&client, &url, options)
+    }
+    fn download_with_client(
+        client: &reqwest::blocking::Client,
+        url: &reqwest::Url,
+        options: &DownloadOptions,
+    ) -> Result<Self> {
+        if crate::input_policy::active() {
+            return Err("HTTP input is disabled in standalone input scope".into());
+        }
+        cancelled(options)?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err("owned HTTP input requires http or https".into());
+        }
+        if options.timeout.is_zero() {
+            return Err("HTTP input timeout must be positive".into());
+        }
         let response = client
             .get(url.clone())
             .header(reqwest::header::ACCEPT_ENCODING, "identity")
@@ -105,14 +199,33 @@ impl DownloadedInput {
             collections::{HashMap, HashSet},
             sync::Arc,
         };
+        if crate::input_policy::active() {
+            return Err("HTTP input is disabled in standalone input scope".into());
+        }
+        cancelled(options)?;
+        if options.timeout.is_zero() {
+            return Err("HTTP input timeout must be positive".into());
+        }
+        let mut current = reqwest::Url::parse(url).map_err(|_| "invalid HTTP media URL")?;
+        if !matches!(current.scheme(), "http" | "https") {
+            return Err("owned HTTP input requires http or https".into());
+        }
+        let started = std::time::Instant::now();
+        let client = build_client(options.timeout, is_local_or_private_url(&current))?;
         let mut cache = HashMap::<String, Arc<Self>>::new();
         let mut downloaded = 0u64;
         let mut fetch = |url: &reqwest::Url| -> Result<Arc<Self>> {
             cancelled(options)?;
+            let remaining_time = options
+                .timeout
+                .checked_sub(started.elapsed())
+                .filter(|d| !d.is_zero())
+                .ok_or("HTTP media download timed out")?;
             if let Some(input) = cache.get(url.as_str()) {
                 return Ok(input.clone());
             }
             let mut child = options.clone();
+            child.timeout = remaining_time;
             child.max_bytes = options
                 .max_bytes
                 .map(|limit| limit.saturating_sub(downloaded));
@@ -127,16 +240,18 @@ impl DownloadedInput {
                     });
                 })
             });
-            let input = Arc::new(Self::download(url.as_str(), &child)?);
+            let input = Arc::new(Self::download_with_client(&client, url, &child)?);
             downloaded = downloaded
                 .checked_add(input.bytes)
                 .ok_or("HTTP aggregate byte count overflow")?;
             cache.insert(url.as_str().to_owned(), input.clone());
             Ok(input)
         };
-        let mut current = reqwest::Url::parse(url).map_err(|_| "invalid HTTP media URL")?;
         let mut visited = HashSet::new();
         let result = loop {
+            if visited.len() > MAX_MASTER_HOPS {
+                return Err("HLS master playlist exceeds maximum hop depth".into());
+            }
             if !visited.insert(current.as_str().to_owned()) {
                 return Err("cyclic HLS master playlist".into());
             }
@@ -149,6 +264,9 @@ impl DownloadedInput {
                     return Err("HLS variant response is not a playlist".into());
                 }
                 break input;
+            }
+            if input.bytes > MAX_MANIFEST_BYTES {
+                return Err("HLS manifest exceeds 4 MiB byte limit".into());
             }
             let text = std::fs::read_to_string(input.path())
                 .map_err(|e| format!("HLS manifest text: {e}"))?;
@@ -165,11 +283,16 @@ impl DownloadedInput {
                     if variant.external_renditions {
                         return Err("HLS external renditions are not yet supported".into());
                     }
-                    current = base
+                    let next = base
                         .join(variant.uri)
                         .map_err(|_| "invalid HLS variant URL")?;
+                    validate_transition(base, &next)?;
+                    current = next;
                 }
                 Playlist::Media(playlist) => {
+                    if playlist.segments.len() > MAX_HLS_SEGMENTS {
+                        return Err("HLS playlist exceeds maximum segment limit".into());
+                    }
                     let (mut output, mut file) = Self::create_file("mp4")?;
                     let assembled = owned_hls::assemble_fmp4(
                         &playlist,
@@ -178,6 +301,7 @@ impl DownloadedInput {
                             let url = base
                                 .join(resource.uri)
                                 .map_err(|_| "invalid HLS resource URL")?;
+                            validate_transition(base, &url)?;
                             let asset = fetch(&url)?;
                             Ok(Box::new(
                                 File::open(asset.path()).map_err(|e| e.to_string())?,
@@ -195,8 +319,6 @@ impl DownloadedInput {
                 }
             }
         };
-        // Release the borrowing fetch closure before reporting aggregate completion.
-        drop(fetch);
         if let Some(progress) = &options.progress {
             progress.emit(ProgressEvent {
                 packets: 0,
@@ -525,6 +647,19 @@ mod tests {
         });
         assert!(!recognizes("rtsp://server/video"));
         assert!(recognizes("HTTPS://server/video"));
+    }
+    #[test]
+    fn transition_policy_refuses_https_downgrade_and_public_to_private_redirects() {
+        let pub_https = reqwest::Url::parse("https://93.184.216.34/clip.mp4").unwrap();
+        let pub_http = reqwest::Url::parse("http://93.184.216.34/clip.mp4").unwrap();
+        let loopback = reqwest::Url::parse("http://127.0.0.1:8080/internal").unwrap();
+        let metadata = reqwest::Url::parse("https://169.254.169.254/latest/meta-data").unwrap();
+        assert!(validate_transition(&pub_https, &pub_http).is_err());
+        assert!(validate_transition(&pub_http, &loopback).is_err());
+        assert!(validate_transition(&pub_https, &metadata).is_err());
+        // Direct loopback-to-loopback transitions remain permitted for local tests.
+        let loopback2 = reqwest::Url::parse("http://127.0.0.1:8080/video.y4m").unwrap();
+        assert!(validate_transition(&loopback, &loopback2).is_ok());
     }
     #[test]
     #[ignore = "explicit loopback HTTP integration; ordinary tests require no network"]

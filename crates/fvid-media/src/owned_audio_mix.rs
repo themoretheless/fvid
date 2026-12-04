@@ -226,7 +226,12 @@ fn audio_plan_with_controls(
                         .into(),
                 );
             }
-            let frames = info.stage2_frames;
+            let frames = if info.adts && controls.max_controlled_bytes.is_some() {
+                crate::owned_audio_plan::source_descriptor_for_decode(source, controls, None)?
+                    .stage2_frames
+            } else {
+                info.stage2_frames
+            };
             let decoded_bytes = u128::from(frames)
                 .saturating_mul(u128::from(info.channels))
                 .saturating_mul(4);

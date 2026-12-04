@@ -25,6 +25,7 @@ pub struct WaveInfo {
     pub float: bool,
     pub valid_bits: u16,
     pub channel_mask: u32,
+    pub channel_mask_explicit: bool,
     data_offset: u64,
     pub sample_frames: u64,
     block: u16,
@@ -43,6 +44,13 @@ impl WaveInfo {
             format!("pcm_s{}le", self.bits_per_sample)
         }
     }
+    pub fn effective_channel_mask(&self) -> u32 {
+        if !self.channel_mask_explicit && self.channels <= 2 {
+            fvid_media::owned_pcm_channels::standard_mask(self.channels).unwrap_or(0) as u32
+        } else {
+            self.channel_mask
+        }
+    }
     pub(crate) fn to_media_wave_info(self) -> fvid_media::owned_wave_inspect::WaveInfo {
         fvid_media::owned_wave_inspect::WaveInfo {
             sample_rate: self.sample_rate,
@@ -51,7 +59,7 @@ impl WaveInfo {
             float: self.float,
             valid_bits: self.valid_bits,
             channel_mask: self.channel_mask,
-            channel_mask_explicit: false,
+            channel_mask_explicit: self.channel_mask_explicit,
             data_offset: self.data_offset,
             sample_frames: self.sample_frames,
             block: self.block,
@@ -172,6 +180,7 @@ pub fn inspect<R: Read + Seek>(input: &mut R, cancel: Option<&CancelFlag>) -> Re
         sample_rate: info.sample_rate, channels: info.channels,
         bits_per_sample: info.bits_per_sample, float: info.float,
         valid_bits: info.valid_bits, channel_mask: info.channel_mask,
+        channel_mask_explicit: info.channel_mask_explicit,
         data_offset: info.data_offset, sample_frames: info.sample_frames,
         block: info.block, data_bytes: info.data_bytes, end: info.end,
     })
@@ -395,13 +404,10 @@ impl WaveInfo {
                 "native PCM rematrixing supports 1..=8 input channels",
             ));
         }
-        if !((self.channels <= 2 && self.channel_mask == 0)
-            || (self.channel_mask != 0
-                && fvid_media::owned_pcm_channels::rematrix_layout_supported(
-                    self.channels,
-                    self.channel_mask,
-                )))
-        {
+        if !fvid_media::owned_pcm_channels::rematrix_layout_supported(
+            self.channels,
+            self.effective_channel_mask(),
+        ) {
             return Err(invalid(
                 "native PCM rematrixing requires a supported explicit channel layout",
             ));
@@ -521,14 +527,16 @@ fn concat_inputs(
                 first.bits_per_sample,
                 first.float,
                 first.valid_bits,
-                first.channel_mask,
+                first.effective_channel_mask(),
+                first.channel_mask_explicit,
             ) != (
                 info.sample_rate,
                 info.channels,
                 info.bits_per_sample,
                 info.float,
                 info.valid_bits,
-                info.channel_mask,
+                info.effective_channel_mask(),
+                info.channel_mask_explicit,
             ) {
                 return Err(invalid(
                     "WAVE concat requires identical PCM formats and channel masks",
@@ -603,4 +611,119 @@ pub fn concat_wave(
         cancel,
         progress,
     )
+}
+
+#[cfg(test)]
+mod directout_and_discrete_parity_tests {
+    use super::*;
+
+    fn classic_float_wav(rate: u32, channels: u16, samples: &[f32]) -> Vec<u8> {
+        let block = channels * 4;
+        let data_bytes = (samples.len() * 4) as u32;
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&3u16.to_le_bytes());
+        out.extend_from_slice(&channels.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
+        out.extend_from_slice(&block.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        for s in samples {
+            out.extend_from_slice(&s.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn directout_and_discrete_layouts_match_across_native_and_budget_routes() {
+        let dir = std::env::temp_dir().join(format!(
+            "fvid-native-pcm-directout-parity-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(dir.clone());
+
+        let classic_mono = dir.join("classic-mono.wav");
+        std::fs::write(&classic_mono, classic_float_wav(8000, 1, &[0.5])).unwrap();
+
+        let mut direct_mono_bytes =
+            fvid_media::owned_wav::float_wav_header_with_mask(8000, 1, 1, 0).unwrap();
+        direct_mono_bytes.extend_from_slice(&0.5f32.to_le_bytes());
+        let direct_mono = dir.join("direct-mono.wav");
+        std::fs::write(&direct_mono, &direct_mono_bytes).unwrap();
+
+        let info_classic = inspect(&mut File::open(&classic_mono).unwrap(), None).unwrap();
+        assert!(!info_classic.channel_mask_explicit);
+        assert_eq!(info_classic.effective_channel_mask(), 0x4);
+
+        let info_direct = inspect(&mut File::open(&direct_mono).unwrap(), None).unwrap();
+        assert!(info_direct.channel_mask_explicit);
+        assert_eq!(info_direct.effective_channel_mask(), 0);
+
+        assert!(
+            concat_info(&[classic_mono.clone(), direct_mono.clone()]).is_err(),
+            "classic mono (0x4) and DirectOut mono (0x0) must not concatenate"
+        );
+
+        let upmix_3 = crate::media::AudioDecodeTransform {
+            channels: Some(3),
+            ..Default::default()
+        };
+        for (label, src, expected) in [
+            ("classic", &classic_mono, [0.0f32, 0.0, 0.5]),
+            ("direct", &direct_mono, [0.5f32, 0.5, 0.0]),
+        ] {
+            for (tag, max_controlled_bytes) in [("native", None), ("budget", Some(16 << 20))] {
+                let opts = crate::media::CopyOptions {
+                    max_controlled_bytes,
+                    ..Default::default()
+                };
+                crate::media::plan_decode_audio(src, &upmix_3, &opts).unwrap();
+                let out = dir.join(format!("{label}-{tag}.f32le"));
+                crate::media::decode_audio_transformed(src, &out, upmix_3.clone(), &opts).unwrap();
+                let raw = std::fs::read(&out).unwrap();
+                let actual: Vec<f32> = raw
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .collect();
+                assert_eq!(actual, expected, "{label} {tag}");
+            }
+        }
+
+        let mut discrete_4ch_bytes =
+            fvid_media::owned_wav::float_wav_header_with_mask(8000, 4, 1, 0).unwrap();
+        for s in [1.0f32, 0.0, 0.5, -0.5] {
+            discrete_4ch_bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        let discrete_4ch = dir.join("discrete-4ch.wav");
+        std::fs::write(&discrete_4ch, &discrete_4ch_bytes).unwrap();
+        let downmix_2 = crate::media::AudioDecodeTransform {
+            channels: Some(2),
+            ..Default::default()
+        };
+        let mut results = Vec::new();
+        for (tag, max_controlled_bytes) in [("native", None), ("budget", Some(16 << 20))] {
+            let opts = crate::media::CopyOptions {
+                max_controlled_bytes,
+                ..Default::default()
+            };
+            crate::media::plan_decode_audio(&discrete_4ch, &downmix_2, &opts).unwrap();
+            let out = dir.join(format!("discrete4-{tag}.f32le"));
+            crate::media::decode_audio_transformed(&discrete_4ch, &out, downmix_2.clone(), &opts)
+                .unwrap();
+            results.push(std::fs::read(&out).unwrap());
+        }
+        assert_eq!(results[0], results[1], "native and budget routes must agree on discrete 4ch");
+    }
 }

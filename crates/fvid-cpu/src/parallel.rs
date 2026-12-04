@@ -124,14 +124,30 @@ impl<T: Send> ScopeTask for TaskState<T> {
         while !guard.finished {
             guard = self.done.wait(guard).unwrap_or_else(|e| e.into_inner());
         }
-        // Always drop any unjoined result before `'env` ends; if an unjoined task
-        // panicked, record the first panic payload to re-raise after all tasks finish.
-        if let Some(res) = guard.result.take()
-            && !guard.joined
-            && let Err(payload) = res
-            && unhandled_panic.is_none()
-        {
-            *unhandled_panic = Some(payload);
+        let joined = guard.joined;
+        let res = guard.result.take();
+        drop(guard);
+        // Always drop any unjoined result before `'env` ends, catching any
+        // destructor panic so remaining sibling tasks are still joined first.
+        if let Some(res) = res {
+            match res {
+                Err(payload) if !joined => {
+                    if unhandled_panic.is_none() {
+                        *unhandled_panic = Some(payload);
+                    } else if let Err(drop_panic) =
+                        catch_unwind(AssertUnwindSafe(|| drop(payload)))
+                    {
+                        let _ = drop_panic;
+                    }
+                }
+                other => {
+                    if let Err(drop_panic) = catch_unwind(AssertUnwindSafe(|| drop(other)))
+                        && unhandled_panic.is_none()
+                    {
+                        *unhandled_panic = Some(drop_panic);
+                    }
+                }
+            }
         }
     }
 }
@@ -225,25 +241,54 @@ where
         _env: PhantomData,
     };
 
-    // SAFETY: `f` accepts `&'scope Scope<'scope, 'env>` for ANY `'scope` chosen
-    // by `scope()`, and we unconditionally drain and wait for every task in
-    // `scope_data.tasks` below before `scope_data` (and `'env`) is dropped.
-    let scope_ref: &Scope<'_, 'env> = unsafe { std::mem::transmute(&scope_data) };
-    let body_res = catch_unwind(AssertUnwindSafe(|| f(scope_ref)));
-
-    let mut unhandled_panic: Option<Box<dyn Any + Send + 'static>> = None;
-    loop {
-        let batch: Vec<Arc<dyn ScopeTask + 'static>> = {
-            let mut tasks = scope_data.tasks.lock().unwrap_or_else(|e| e.into_inner());
-            if tasks.is_empty() {
-                break;
+    struct ScopeGuard<'a, 'scope, 'env: 'scope> {
+        scope: &'a Scope<'scope, 'env>,
+        unhandled_panic: Option<Box<dyn Any + Send + 'static>>,
+    }
+    impl Drop for ScopeGuard<'_, '_, '_> {
+        fn drop(&mut self) {
+            loop {
+                let batch: Vec<Arc<dyn ScopeTask + 'static>> = {
+                    let mut tasks = self.scope.tasks.lock().unwrap_or_else(|e| e.into_inner());
+                    if tasks.is_empty() {
+                        break;
+                    }
+                    std::mem::take(&mut *tasks)
+                };
+                for task in batch {
+                    task.wait_and_cleanup(&mut self.unhandled_panic);
+                }
             }
-            std::mem::take(&mut *tasks)
-        };
-        for task in batch {
-            task.wait_and_cleanup(&mut unhandled_panic);
         }
     }
+
+    let mut guard = ScopeGuard {
+        scope: &scope_data,
+        unhandled_panic: None,
+    };
+
+    // SAFETY: `f` accepts `&'scope Scope<'scope, 'env>` for ANY `'scope` chosen
+    // by `scope()`, and `ScopeGuard::drop` unconditionally drains and waits for
+    // every task in `scope_data.tasks` before `scope_data` (and `'env`) drops.
+    let scope_ref: &Scope<'_, 'env> = unsafe { std::mem::transmute(guard.scope) };
+    let body_res = catch_unwind(AssertUnwindSafe(|| f(scope_ref)));
+    let unhandled_panic = {
+        let _ = &mut guard;
+        loop {
+            let batch: Vec<Arc<dyn ScopeTask + 'static>> = {
+                let mut tasks = guard.scope.tasks.lock().unwrap_or_else(|e| e.into_inner());
+                if tasks.is_empty() {
+                    break;
+                }
+                std::mem::take(&mut *tasks)
+            };
+            for task in batch {
+                task.wait_and_cleanup(&mut guard.unhandled_panic);
+            }
+        }
+        guard.unhandled_panic.take()
+    };
+    drop(guard);
 
     match body_res {
         Ok(val) => {
@@ -355,5 +400,37 @@ mod tests {
         assert_eq!(grid[16], 1);
         assert_eq!(grid[64], 10);
         assert_eq!(grid[240], 33);
+    }
+
+    #[test]
+    fn unjoined_drop_panic_still_waits_for_all_sibling_workers_borrowing_stack() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct DropBomb;
+        impl Drop for DropBomb {
+            fn drop(&mut self) {
+                panic!("drop bomb exploded");
+            }
+        }
+
+        let finished_second = AtomicBool::new(false);
+        let started_second = AtomicBool::new(false);
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            scope(|s| {
+                s.spawn(|| DropBomb);
+                s.spawn(|| {
+                    started_second.store(true, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    finished_second.store(true, Ordering::SeqCst);
+                });
+                while !started_second.load(Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            });
+        }));
+        assert!(outcome.is_err(), "drop panic must propagate after cleanup");
+        assert!(
+            finished_second.load(Ordering::SeqCst),
+            "scope must never return while a sibling worker still borrows stack memory"
+        );
     }
 }

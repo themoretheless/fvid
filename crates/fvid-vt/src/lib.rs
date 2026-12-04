@@ -314,23 +314,28 @@ unsafe extern "C" fn output(
     _pts: CMTime,
     _duration: CMTime,
 ) {
-    // SAFETY: `source` is the `Slot` the synchronous decode call passed and
-    // still owns; VideoToolbox invokes this callback before that call returns.
-    let slot = unsafe { &mut *(source as *mut Slot) };
-    if code == REFERENCE_MISSING {
-        slot.result = Ok(None);
+    if source.is_null() {
         return;
     }
-    if code != 0 {
-        slot.result = Err(status("frame decode", code));
-        return;
-    }
-    if image.is_null() {
-        // A dropped frame: nothing to show for this access unit.
-        slot.result = Ok(None);
-        return;
-    }
-    slot.result = unsafe { Surface::retain(image) }.map(Some);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `source` is the `Slot` the synchronous decode call passed and
+        // still owns; VideoToolbox invokes this callback before that call returns.
+        let slot = unsafe { &mut *(source as *mut Slot) };
+        if code == REFERENCE_MISSING {
+            slot.result = Ok(None);
+            return;
+        }
+        if code != 0 {
+            slot.result = Err(status("frame decode", code));
+            return;
+        }
+        if image.is_null() {
+            // A dropped frame: nothing to show for this access unit.
+            slot.result = Ok(None);
+            return;
+        }
+        slot.result = unsafe { Surface::retain(image) }.map(Some);
+    }));
 }
 
 unsafe fn copy_planes(image: CFRef) -> Result<Option<Planes>, Error> {
@@ -751,6 +756,10 @@ impl Session {
                 ));
             }
             let keys = [CFSTR!("vpcC")];
+            if keys[0].is_null() {
+                CFRelease(config_data);
+                return Err(Error("VideoToolbox: VP9 extension key allocation failed".into()));
+            }
             let values = [config_data];
             let extensions = CFDictionaryCreate(
                 ptr::null(),
@@ -760,10 +769,11 @@ impl Session {
                 &kCFTypeDictionaryKeyCallBacks,
                 &kCFTypeDictionaryValueCallBacks,
             );
-            if !keys[0].is_null() {
-                CFRelease(keys[0]);
-            }
+            CFRelease(keys[0]);
             CFRelease(config_data);
+            if extensions.is_null() {
+                return Err(Error("VideoToolbox: VP9 extensions dictionary allocation failed".into()));
+            }
             let mut format = ptr::null();
             let code = CMVideoFormatDescriptionCreate(
                 ptr::null(),
@@ -828,6 +838,10 @@ impl Session {
                 ));
             }
             let keys = [CFSTR!("av1C")];
+            if keys[0].is_null() {
+                CFRelease(config_data);
+                return Err(Error("VideoToolbox: AV1 extension key allocation failed".into()));
+            }
             let values = [config_data];
             let extensions = CFDictionaryCreate(
                 ptr::null(),
@@ -837,10 +851,11 @@ impl Session {
                 &kCFTypeDictionaryKeyCallBacks,
                 &kCFTypeDictionaryValueCallBacks,
             );
-            if !keys[0].is_null() {
-                CFRelease(keys[0]);
-            }
+            CFRelease(keys[0]);
             CFRelease(config_data);
+            if extensions.is_null() {
+                return Err(Error("VideoToolbox: AV1 extensions dictionary allocation failed".into()));
+            }
             let mut format = ptr::null();
             let code = CMVideoFormatDescriptionCreate(
                 ptr::null(),
@@ -878,6 +893,10 @@ impl Session {
                 CF_NUMBER_SINT32,
                 &pixel_format as *const i32 as *const c_void,
             );
+            if number.is_null() {
+                CFRelease(format);
+                return Err(Error("VideoToolbox: pixel format number allocation failed".into()));
+            }
             let keys = [
                 kCVPixelBufferPixelFormatTypeKey,
                 kCVPixelBufferMetalCompatibilityKey,
@@ -906,6 +925,10 @@ impl Session {
                 &kCFTypeDictionaryValueCallBacks,
             );
             CFRelease(number);
+            if attributes.is_null() {
+                CFRelease(format);
+                return Err(Error("VideoToolbox: pixel buffer attributes allocation failed".into()));
+            }
             let hardware_keys =
                 [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder];
             let hardware_values = [kCFBooleanTrue];

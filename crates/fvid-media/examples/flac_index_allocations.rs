@@ -1,3 +1,4 @@
+#![allow(unsafe_code)]
 //! Explicit allocation diagnostic, separate from timing and ordinary tests.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

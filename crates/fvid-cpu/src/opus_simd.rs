@@ -433,7 +433,12 @@ pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, max_pitc
         xcorr[..max_pitch].fill(0.0);
         return;
     }
-    assert!(y.len() >= max_pitch + len - 1);
+    assert!(
+        max_pitch
+            .checked_add(len - 1)
+            .is_some_and(|need| y.len() >= need),
+        "pitch_xcorr: y buffer out of bounds"
+    );
 
     #[cfg(target_arch = "aarch64")]
     {
@@ -1420,7 +1425,14 @@ unsafe fn kf_bfly3_neon(
     assert!(
         n == 0
             || m == 0
-            || (fout.len() >= (n - 1) * mm + 3 * m && twiddles.len() > (m - 1) * 2 * fstride),
+            || ((n - 1)
+                .checked_mul(mm)
+                .and_then(|a| m.checked_mul(3).and_then(|b| a.checked_add(b)))
+                .is_some_and(|need| fout.len() >= need)
+                && (m - 1)
+                    .checked_mul(2)
+                    .and_then(|a| a.checked_mul(fstride))
+                    .is_some_and(|max_tw| twiddles.len() > max_tw)),
         "kf_bfly3 runs outside its buffers"
     );
     let m2 = 2 * m;
@@ -1602,7 +1614,14 @@ unsafe fn kf_bfly5_neon(
     assert!(
         n == 0
             || m == 0
-            || (fout.len() >= (n - 1) * mm + 5 * m && twiddles.len() > (m - 1) * 4 * fstride),
+            || ((n - 1)
+                .checked_mul(mm)
+                .and_then(|a| m.checked_mul(5).and_then(|b| a.checked_add(b)))
+                .is_some_and(|need| fout.len() >= need)
+                && (m - 1)
+                    .checked_mul(4)
+                    .and_then(|a| a.checked_mul(fstride))
+                    .is_some_and(|max_tw| twiddles.len() > max_tw)),
         "kf_bfly5 runs outside its buffers"
     );
     let m2 = 2 * m;
@@ -2290,7 +2309,10 @@ pub fn comb_filter_const(
         return;
     }
     assert!(
-        t >= 2 && x_idx >= t + 2 && x_idx + n <= x.len() && y_idx + n <= y.len(),
+        t >= 2
+            && t.checked_add(2).is_some_and(|min_x| x_idx >= min_x)
+            && x_idx.checked_add(n).is_some_and(|end_x| end_x <= x.len())
+            && y_idx.checked_add(n).is_some_and(|end_y| end_y <= y.len()),
         "comb_filter_const: buffer out of bounds"
     );
     #[cfg(target_arch = "aarch64")]
@@ -2541,7 +2563,11 @@ pub fn comb_filter_const_inplace(
     g11: f32,
     g12: f32,
 ) -> usize {
-    if i >= n || t1 < 2 || y_idx + i < t1 + 2 || y_idx + n > buf.len() {
+    if i >= n
+        || t1 < 2
+        || y_idx.checked_add(i).is_none_or(|pos| t1.checked_add(2).is_none_or(|min| pos < min))
+        || y_idx.checked_add(n).is_none_or(|end| end > buf.len())
+    {
         return i;
     }
     #[cfg(target_arch = "aarch64")]
@@ -3893,6 +3919,13 @@ unsafe fn silk_xcorr_kernel_avx2(x: &[i16], y: &[i16], sum: &mut [i32; 4], len: 
 #[inline]
 pub fn silk_sum_sqr_shift_loop(x: &[i16], len: usize, shft: i32) -> i32 {
     let x = &x[..len];
+    if x.is_empty() {
+        return 0;
+    }
+    assert!(
+        (0..32).contains(&shft),
+        "silk_sum_sqr_shift_loop shift out of range"
+    );
     #[cfg(target_arch = "aarch64")]
     {
         return unsafe { silk_sum_sqr_shift_neon(x, shft) };
@@ -4869,5 +4902,34 @@ mod tests {
                 + 0.05 * (b_want[idx - 13] + b_want[idx - 17]);
         }
         assert_eq!(b_got, b_want);
+    }
+
+    #[test]
+    #[should_panic(expected = "comb_filter_const: buffer out of bounds")]
+    fn comb_filter_const_rejects_usize_overflow_in_release() {
+        let x = [0.0f32; 8];
+        let mut y = [0.0f32; 8];
+        comb_filter_const(&mut y, &x, 0, usize::MAX, 2, 2, 0.1, 0.1, 0.1);
+    }
+
+    #[test]
+    fn comb_filter_const_inplace_handles_usize_overflow_without_ub() {
+        let mut buf = [0.0f32; 8];
+        assert_eq!(
+            comb_filter_const_inplace(&mut buf, usize::MAX, 0, 4, 6, 0.1, 0.1, 0.1),
+            0
+        );
+    }
+
+    #[test]
+    fn silk_sum_sqr_shift_empty_and_min_values_are_safe() {
+        assert_eq!(silk_sum_sqr_shift_loop(&[], 0, -1), 0);
+        let min_vals = [i16::MIN; 16];
+        for shft in [0, 1, 4, 15, 31] {
+            assert_eq!(
+                silk_sum_sqr_shift_loop(&min_vals, min_vals.len(), shft),
+                silk_sum_sqr_shift_scalar(&min_vals, shft)
+            );
+        }
     }
 }

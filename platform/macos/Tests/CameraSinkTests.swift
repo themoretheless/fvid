@@ -43,6 +43,54 @@ import CoreVideo
         CMSampleBufferInvalidate(sample!)
         do { _ = try CameraSink.copyBGRA(sample!, width: 3, height: 2); fatalError("invalid sample accepted") }
         catch CameraError.invalidFrame {}
-        print("Camera sink: padded BGRA rows, geometry, format and invalid sample checks passed")
+
+        // Reject planar buffers masquerading as 32BGRA so CVPixelBufferGetBaseAddress
+        // never reads PlanarComponentInfo out of bounds.
+        var planarPlane0 = [UInt8](repeating: 0x11, count: 24)
+        var planarPlane1 = [UInt8](repeating: 0x22, count: 24)
+        try planarPlane0.withUnsafeMutableBytes { p0 in
+            try planarPlane1.withUnsafeMutableBytes { p1 in
+                var widths: [Int] = [3, 3]
+                var heights: [Int] = [2, 2]
+                var rowBytes: [Int] = [12, 12]
+                var bases: [UnsafeMutableRawPointer?] = [p0.baseAddress, p1.baseAddress]
+                var planar: CVPixelBuffer?
+                let planarStatus = CVPixelBufferCreateWithPlanarBytes(
+                    kCFAllocatorDefault, 3, 2, kCVPixelFormatType_32BGRA,
+                    nil, 0, 2, &bases, &widths, &heights, &rowBytes, nil, nil, nil, &planar
+                )
+                if planarStatus == kCVReturnSuccess, let planar {
+                    var planarFmt: CMVideoFormatDescription?
+                    if CMVideoFormatDescriptionCreateForImageBuffer(
+                        allocator: kCFAllocatorDefault, imageBuffer: planar, formatDescriptionOut: &planarFmt
+                    ) == noErr, let planarFmt {
+                        var planarSample: CMSampleBuffer?
+                        if CMSampleBufferCreateReadyWithImageBuffer(
+                            allocator: kCFAllocatorDefault, imageBuffer: planar,
+                            formatDescription: planarFmt, sampleTiming: &timing, sampleBufferOut: &planarSample
+                        ) == noErr, let planarSample {
+                            do {
+                                _ = try CameraSink.copyBGRA(planarSample, width: 3, height: 2)
+                                fatalError("planar 32BGRA pixel buffer accepted")
+                            } catch CameraError.invalidFrame {}
+                        }
+                    }
+                }
+            }
+        }
+
+        // Verify signature policy requires exact host identifier and valid same-team ID.
+        precondition(CameraSink.isAuthorizedSignature(
+            clientIdentifier: "org.fvid.camera", clientTeam: "TEAM123456", extensionTeam: "TEAM123456"))
+        precondition(!CameraSink.isAuthorizedSignature(
+            clientIdentifier: "org.other.app", clientTeam: "TEAM123456", extensionTeam: "TEAM123456"))
+        precondition(!CameraSink.isAuthorizedSignature(
+            clientIdentifier: "org.fvid.camera", clientTeam: "OTHERTEAM1", extensionTeam: "TEAM123456"))
+        precondition(!CameraSink.isAuthorizedSignature(
+            clientIdentifier: "org.fvid.camera", clientTeam: nil, extensionTeam: "TEAM123456"))
+        precondition(!CameraSink.isAuthorizedSignature(
+            clientIdentifier: "org.fvid.camera", clientTeam: "", extensionTeam: ""))
+
+        print("Camera sink: padded BGRA rows, planar rejection, signature policy, geometry, format and invalid sample checks passed")
     }
 }

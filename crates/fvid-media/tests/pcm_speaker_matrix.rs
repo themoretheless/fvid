@@ -28,7 +28,6 @@ fn every_named_speaker_has_a_defined_stereo_fold_in_both_precisions() {
             fvid_media::owned_pcm_gain_f64::PcmGain::with_mask(&mut out, 1., 1, 2, 1 << speaker)
                 .unwrap();
         mix.write_all(&1f64.to_le_bytes()).unwrap();
-        drop(mix);
         let values: Vec<_> = out
             .chunks_exact(8)
             .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
@@ -39,7 +38,6 @@ fn every_named_speaker_has_a_defined_stereo_fold_in_both_precisions() {
             fvid_media::owned_pcm_gain::PcmGain::with_mask(&mut out, 1., 1, 2, 1 << speaker)
                 .unwrap();
         mix.write_all(&1f32.to_le_bytes()).unwrap();
-        drop(mix);
         let values: Vec<_> = out
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
@@ -57,7 +55,6 @@ fn partial_masks_ignore_excess_channels_and_directout_folds_all_fragmented_chann
             mix.write_all(&value.to_le_bytes()).unwrap();
         }
         assert!(mix.frame_complete());
-        drop(mix);
         let values: Vec<_> = out
             .chunks_exact(8)
             .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
@@ -82,7 +79,6 @@ fn expansion_routes_matching_speakers_and_folds_only_missing_positions() {
             fvid_media::owned_pcm_gain_f64::PcmGain::with_mask(&mut bytes, 1., 1, output, mask)
                 .unwrap();
         mix.write_all(&1f64.to_le_bytes()).unwrap();
-        drop(mix);
         let actual: Vec<_> = bytes
             .chunks_exact(8)
             .map(|b| f64::from_le_bytes(b.try_into().unwrap()))

@@ -3278,7 +3278,8 @@ mod pre_fold_pcm_regressions {
         assert!((original[0]-0.6).abs()<1e-6);
         assert!((original[1]-1.05).abs()<1e-6,"LFE must not leak into stereo");
         // The correction changes the centre plane before either downmix or clip.
-        pcm[1][0]=0.8;pcm[0][1]=-2.0;
+        pcm[1][0] = 0.8;
+        pcm[0][1] = -2.0;
         let mut unclipped=Vec::new();mixing.write_pcm(&pcm,&gains,&mut unclipped,false);
         assert!((unclipped[0]-1.2).abs()<1e-6);assert!((unclipped[1]-1.65).abs()<1e-6);
         assert!((unclipped[2]+3.6).abs()<1e-6);

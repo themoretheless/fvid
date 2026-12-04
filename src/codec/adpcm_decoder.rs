@@ -184,6 +184,9 @@ impl AdpcmDecoder {
     }
 }
 
+/// Maximum output samples reconstructed from a single packet (4 Mi samples = 16 MiB f32).
+const MAX_PACKET_PCM_SAMPLES: usize = 4 * 1_048_576;
+
 impl AudioDecode for AdpcmDecoder {
     fn defer_packet_trimming(&mut self) {self.defer_trimming=true;}
     fn set_source_timescale(&mut self, timescale: u32) -> Result<()> {
@@ -209,7 +212,9 @@ impl AudioDecode for AdpcmDecoder {
         if blocks == 0 {
             return Ok(None);
         }
-        let held = blocks as u64 * self.block_frames;
+        let held = (blocks as u64)
+            .checked_mul(self.block_frames)
+            .ok_or_else(|| invalid("ADPCM packet frame count overflow"))?;
         if self.duration_timescale == 0 {
             return Err(invalid("zero ADPCM duration timescale"));
         }
@@ -223,24 +228,38 @@ impl AudioDecode for AdpcmDecoder {
         let keep = frames_to_keep(native_duration, held);
         // The blocks the kept frames need, which stops short of the padded tail
         // rather than decoding samples the file then throws away.
-        let wanted = keep.div_ceil(self.block_frames) as usize;
+        let wanted = usize::try_from(keep.div_ceil(self.block_frames))
+            .map_err(|_| invalid("ADPCM block count overflow"))?;
         let blocks = blocks.min(wanted);
-        let frames = blocks * self.block_frames as usize * usize::from(self.channels);
-        let mut samples: Vec<f32> = Vec::with_capacity(frames);
+        let keep_samples = usize::try_from(keep)
+            .ok()
+            .and_then(|k| k.checked_mul(usize::from(self.channels)))
+            .filter(|&n| n <= MAX_PACKET_PCM_SAMPLES)
+            .ok_or_else(|| invalid("ADPCM packet exceeds maximum decoded sample budget"))?;
+        let byte_len = keep_samples
+            .checked_mul(4)
+            .ok_or_else(|| invalid("ADPCM packet output size overflow"))?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(byte_len)
+            .map_err(|_| invalid("ADPCM packet output allocation failed"))?;
+        let mut remaining = keep_samples;
         for index in 0..blocks {
+            if remaining == 0 {
+                break;
+            }
             let start = index * self.block_bytes;
             let block = &data[start..start + self.block_bytes];
             let decoded = self
                 .decoder
                 .decode(block)
                 .map_err(|error| invalid(&format!("{} decode: {error}", self.label)))?;
-            samples.extend(decoded);
+            let take = decoded.len().min(remaining);
+            for &sample in &decoded[..take] {
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+            remaining -= take;
         }
-        samples.truncate(keep as usize * usize::from(self.channels));
-        let bytes: Vec<u8> = samples
-            .iter()
-            .flat_map(|sample| sample.to_le_bytes())
-            .collect();
         Ok(Some(AudioPacket {
             data: bytes,
             pts,

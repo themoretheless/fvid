@@ -258,7 +258,7 @@ impl VideoGpu {
         adjust: [f32; 5],
         grade: Option<&Arc<Grade>>,
         rotation: u16,
-    ) {
+    ) -> crate::Result<()> {
         self.upload_viewed(
             device,
             queue,
@@ -269,7 +269,7 @@ impl VideoGpu {
             grade,
             rotation,
             IDENTITY_VIEW,
-        );
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn upload_viewed(
@@ -283,7 +283,7 @@ impl VideoGpu {
         grade: Option<&Arc<Grade>>,
         rotation: u16,
         view: GpuViewParams,
-    ) {
+    ) -> crate::Result<()> {
         self.upload_planes(
             device,
             queue,
@@ -300,7 +300,7 @@ impl VideoGpu {
             grade,
             rotation,
             view,
-        );
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn upload_packed(
@@ -363,8 +363,7 @@ impl VideoGpu {
             grade,
             rotation,
             view,
-        );
-        Ok(())
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn upload_rgb(
@@ -536,9 +535,26 @@ impl VideoGpu {
         grade: Option<&Arc<Grade>>,
         rotation: u16,
         view: GpuViewParams,
-    ) {
+    ) -> crate::Result<()> {
         let size = frame.size;
         let chroma = frame.chroma;
+        let max_dim = device.limits().max_texture_dimension_2d as usize;
+        let bytes_per_sample = if frame.depth == 8 { 1usize } else { 2usize };
+        let luma_len = size[0]
+            .checked_mul(size[1])
+            .and_then(|n| n.checked_mul(bytes_per_sample));
+        let chroma_len = chroma[0]
+            .checked_mul(chroma[1])
+            .and_then(|n| n.checked_mul(bytes_per_sample));
+        if size.contains(&0)
+            || chroma.contains(&0)
+            || size.iter().any(|&d| d > max_dim)
+            || chroma.iter().any(|&d| d > max_dim)
+            || luma_len.is_none_or(|len| frame.data[0].len() < len)
+            || chroma_len.is_none_or(|len| frame.data[1].len() < len || frame.data[2].len() < len)
+        {
+            return Err(crate::invalid("invalid planar display frame"));
+        }
         let same_planes = !self.imported_surface
             && self.surface_mode == 0.0
             && serial != 0
@@ -555,7 +571,7 @@ impl VideoGpu {
             && self.grid.holds(grade)
             && self.rotation == rotation
         {
-            return;
+            return Ok(());
         }
         self.serial = serial;
         self.window = window;
@@ -566,9 +582,9 @@ impl VideoGpu {
             self.grid.set(device, queue, grade);
             self.bind_planes(device, size, chroma);
             self.write_params(queue, frame.depth, frame.colour, window, adjust, view);
-            return;
+            return Ok(());
         }
-        let bytes_per_sample = if frame.depth == 8 { 1 } else { 2 };
+        let bytes_per_sample = bytes_per_sample as u32;
         if self.imported_surface
             || self.planes.as_ref().is_none_or(|p| {
                 p.size != size
@@ -616,6 +632,7 @@ impl VideoGpu {
             );
         }
         self.write_params(queue, frame.depth, frame.colour, window, adjust, view);
+        Ok(())
     }
     #[cfg(all(target_os = "macos", feature = "videotoolbox"))]
     #[allow(clippy::too_many_arguments)]
@@ -973,7 +990,7 @@ impl egui_wgpu::CallbackTrait for VideoCallback {
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         if let Some(gpu) = resources.get_mut::<VideoGpu>() {
-            gpu.upload_viewed(
+            if let Err(error) = gpu.upload_viewed(
                 device,
                 queue,
                 &self.frame,
@@ -983,7 +1000,10 @@ impl egui_wgpu::CallbackTrait for VideoCallback {
                 self.grade.as_ref(),
                 self.rotation,
                 self.view,
-            );
+            ) {
+                gpu.bind_group = None;
+                eprintln!("{error}");
+            }
         }
         Vec::new()
     }

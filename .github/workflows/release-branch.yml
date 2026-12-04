@@ -36,9 +36,11 @@ jobs:
           tag-prefix: fvid-v
 
       - name: Validate tag and advance release branch
+        if: steps.package.outputs.prerelease != 'true'
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           EXPECTED_TAG: ${{ steps.package.outputs.tag }}
+          EXPECTED_SHA: ${{ github.sha }}
         run: |
           test "$RELEASE_TAG" = "$EXPECTED_TAG"
           bash scripts/advance-release-branch.sh "$RELEASE_TAG"

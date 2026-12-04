@@ -1,14 +1,32 @@
 # Структура библиотек FVid
 
-Статус: целевая схема и ближайшие шаги, 28 сентября 2026. Это план границ, а не предложение создать набор пустых crates. Реальный код и подтверждённые ограничения важнее красивой диаграммы.
+Статус: актуальная структура workspace и направления дальнейшей декомпозиции, декабрь 2026. Документ фиксирует реальные границы пакетов, фич и `unsafe`-кода в репозитории.
 
-## Что уже есть
+## Текущие пакеты workspace
 
-В Cargo-пакете `fvid` живут и библиотечный API, и CLI. В нём соседствуют собственные контейнеры/кодеки, Y4M-конвейер, playback/UI и интеграции. На верхнем уровне часть playback-файлов плоская (`playback_mp4.rs`, `playback_wav.rs` и т. п.), хотя уже организована по доменам в `codec/`, `container/`, `color/`.
+В корневом пакете `fvid` находятся публичный библиотечный фасад, `playback`-рантайм (`src/playback/{audio,video,subtitles,runtime}/`), интерактивный плеер (`src/player/`, `fvid-player`), GPU-шейдеры (`wgpu`/`naga`), MCP-сервер (`src/mcp/`) и CLI (`fvid`). На уровне `[workspace.lints.rust]` действует `unsafe_code = "forbid"`.
 
-Отдельные crates появились по техническим причинам: `fvid-cuda`, `fvid-vt`, `fvid-platform` и `fvid-cpu` имеют особые системные зависимости, FFI или требования к `unsafe`. `fvid-media` — отдельный, но legacy-адаптер к libav, который объединяет несколько задач. Его не следует считать целевой моделью собственного media core.
+Специализированные пакеты в `crates/`:
 
-Первые безопасные шаги уже выполнены: Y4M API и потоковая обработка вынесены в `src/y4m.rs`; общая ошибка и общие механизмы получили отдельные `error.rs`, `memory.rs`, `parallel.rs`. `fvid::y4m::*` — явное доменное пространство; прежние имена `fvid::{Header, Plan, process, ...}` оставлены как фасад совместимости. Playback-файлы физически сгруппированы в `src/playback/{audio,video,subtitles,runtime}/`; новые пути доступны через `fvid::playback::{audio,video,subtitle_tracks,runtime}`, а прежние `fvid::playback_*` пути сохранены. Это границы модулей, не новые Cargo crates: playback-адаптеры всё ещё используют соседние root re-export'ы. Тесты, проверяющие только legacy `fvid-media`, перенесены из `lib.rs` в отдельный feature-gated integration test.
+| Crate | Назначение | Политика `unsafe` |
+|---|---|---|
+| `fvid-media` | Собственные (без FFmpeg/libav) медиаоперации: контейнеры (MP4, Matroska/WebM, AVI, Ogg, WAV/AIFF/AU/CAF, ADTS/MP3, HLS, HTTP), видео- и аудиофильтры, расчёт громкости и `loudnorm`, рендеринг субтитров, планы и экспорт | `#![deny(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]`; локальный `#[allow(unsafe_code)]` разрешён только в модулях системного бюджета/errno и опциональных `native-cuda` FFI-обёртках |
+| `fvid-codecs` | Безопасные декодеры и кодеры видео и аудио (AVC/H.264, HEVC/H.265, VP8, VP9, AV1, FFV1, ProRes, MJPEG, MPEG-1/2/4, VC-1, DNxHD, FLAC, ALAC, Vorbis, AC-3/E-AC-3, DTS, MP1/MP2/MP3, G.711/G.722/G.726, ADPCM, GSM, WavPack и др.) | `forbid(unsafe_code)` (workspace) |
+| `fvid-opus` | Собственный декодер Opus (SILK + CELT, RFC 6716 / RFC 8251) | `forbid(unsafe_code)` (workspace) |
+| `fvid-control` | Кооперативная отмена (`CancelFlag`), лимиты бюджета (`CopyOptions`) и прогресс (`ProgressHook`) | `forbid(unsafe_code)` (workspace) |
+| `fvid-media-info` | Общие структуры метаданных probe, планов и статистики без зависимостей на I/O или кодеки | `forbid(unsafe_code)` (workspace) |
+| `fvid-cpu` | Изолированные SIMD-ядра (AVX2, SSE4.1, NEON), упаковка планарного PCM и ограниченный пул потоков (`parallel`) с panic-safe join | `#![allow(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]` |
+| `fvid-platform` | Низкоуровневые сервисы ОС: оценка доступной физической памяти (`host_statistics64` / `/proc/meminfo` / `GlobalMemoryStatusEx`), атомарный `rename_noreplace` и приоритет потоков воспроизведения | `#![allow(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]` |
+| `fvid-vt` | Аппаратное декодирование и кодирование H.264/HEVC через VideoToolbox + Metal на macOS с защитой колбэков `catch_unwind` | `#![allow(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]` |
+| `fvid-cuda` | Динамическая загрузка CUDA Driver API, NVRTC и NVDEC/NVENC без линковки с `libav*` | `#![allow(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]` |
+| `fvid-camera-ffi` | Отдельный `staticlib`-пакет (`workspace.exclude`) с C ABI для macOS CameraHost / CoreMediaIO CameraExtension; все `extern "C"` точки входа защищены проверками указателей и `catch_unwind` | `#![allow(unsafe_code)]`, `#![deny(unsafe_op_in_unsafe_fn)]` |
+
+Ключевые Cargo-фичи корневого пакета `fvid`:
+- `default = ["gpu", "cuda"]` — базовые фильтры Y4M/GPU и динамический адаптер CUDA;
+- `media` — собственные файловые и сетевые (`http-input`) медиаоперации `fvid-media`;
+- `player` — интерактивный плеер, аудиовывод CPAL с lock-free SPSC кольцевым буфером на RT-нити, субтитры и аппаратный VideoToolbox на macOS;
+- `mcp` — сервер Model Context Protocol (stdio и HTTP с проверкой Bearer-токена в постоянное время и относительными путями в пределах рабочей директории);
+- `videotoolbox`, `media-cuda`, `airbug` — опциональные аппаратные и телеметрические интеграции.
 
 ## Предлагаемая структура модулей
 
@@ -40,11 +58,16 @@ src/
   playback/              # открытие источников, декодирование и playback policies
   app/                   # CLI/MCP/UI как входные адаптеры
 crates/
-  fvid-cpu/              # SIMD/unsafe kernels, только при реальной границе зависимости
-  fvid-cuda/             # CUDA adapter
-  fvid-vt/               # VideoToolbox FFI
-  fvid-platform/         # OS-specific services
-  fvid-media/            # временно, изолированный legacy libav adapter
+  fvid-cpu/              # SIMD/unsafe kernels и scoped parallel pool
+  fvid-cuda/             # CUDA Driver API / NVRTC / NVDEC / NVENC adapter
+  fvid-vt/               # VideoToolbox / Metal FFI
+  fvid-platform/         # OS-specific services (память, атомарный rename, приоритеты нитей)
+  fvid-control/          # CancelFlag, CopyOptions, ProgressHook
+  fvid-media-info/       # общие структуры probe/plan/stats
+  fvid-codecs/           # безопасные видео- и аудиокодеки
+  fvid-opus/             # безопасный декодер Opus
+  fvid-media/            # собственные контейнеры, фильтры, громкость и экспорт без libav
+  fvid-camera-ffi/       # изолированный C ABI мост для macOS CameraExtension
 ```
 
 `graph/`, `planner/`, `runtime/` — будущие модули, не повод заранее вводить абстракции без потребителей. Сейчас не нужно ни выносить каждый codec в crate, ни создавать общий plugin ABI.
@@ -81,7 +104,7 @@ Ports/capabilities определяются со стороны потребит
 1. **Сделано частично.** Корневой фасад `fvid` сохранён; добавлены `fvid::y4m`, `fvid::edit` и сгруппированные `fvid::playback::{video,audio,subtitle_tracks,runtime}`. `fvid::edit` пока содержит только модель операций и объяснимый выбор между packet-copy и decode/process/encode; выполнение будет подключено после стабилизации format/runtime контрактов. Старые module paths остаются рабочими. Следующее — так же упорядочить `format` API и сократить случайную публичность implementation modules.
 2. **Сделана физическая группировка.** Playback reader-файлы разложены в `playback/{video,audio,subtitles,runtime}/`; legacy root declarations указывают на эти пути. Внутри групп API пока реэкспортирует root-модули для совместимости; дальнейшее сужение visibility требует отдельного migration plan.
 3. Разделить верхние уровни API/CLI: библиотечные команды и файловая публикация — в application/binary слое, не в codec или core.
-4. Изолировать legacy `fvid-media` за feature/адаптером и постепенно заменить необходимую функциональность собственными format/codec путями. Не смешивать его типы с `fvid-core` без явного mapping.
+4. Поддерживать строгую границу `unsafe`: все чистые парсеры, демультиплексоры, мультиплексоры и фильтры в `fvid-media` остаются под `#![deny(unsafe_code)]`, а платформенные вызовы и SIMD изолируются в `fvid-cpu`, `fvid-platform`, `fvid-vt`, `fvid-cuda` и `fvid-camera-ffi`.
 5. Извлечь `fvid-core` тогда, когда появится второй независимый consumer или адаптер и контракт типов стабилизируется; после этого — processing/runtime. Добавлять crates по одному, со сборкой без default features и dependency checks.
 6. Для каждого шага сохранить golden/corpus тесты, feature matrix, `cargo test` с `--no-default-features` и целевые benchmarks. Рефакторинг структуры не должен незаметно менять формат, точность времени, цвет, память или поведение EOS.
 

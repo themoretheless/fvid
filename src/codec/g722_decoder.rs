@@ -302,6 +302,9 @@ impl G722Decoder {
     }
 }
 
+/// Maximum output samples reconstructed from a single packet (512 Ki samples = 2 MiB f32).
+const MAX_PACKET_PCM_SAMPLES: usize = 524_288;
+
 impl AudioDecode for G722Decoder {
     /// Every code byte yields two samples, so a packet always comes back a packet and
     /// the timestamps stay the caller's.
@@ -311,7 +314,17 @@ impl AudioDecode for G722Decoder {
         pts: u64,
         _duration: u64,
     ) -> crate::Result<Option<AudioPacket>> {
-        let mut out = Vec::with_capacity(data.len() * SAMPLES_PER_CODE * 4);
+        let samples = data
+            .len()
+            .checked_mul(SAMPLES_PER_CODE)
+            .filter(|&n| n <= MAX_PACKET_PCM_SAMPLES)
+            .ok_or_else(|| invalid("G.722 packet exceeds maximum decoded sample budget"))?;
+        let byte_len = samples
+            .checked_mul(4)
+            .ok_or_else(|| invalid("G.722 packet output size overflow"))?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(byte_len)
+            .map_err(|_| invalid("G.722 packet output allocation failed"))?;
         for &code in data {
             // The byte is packed from the top down: the high band's two bits first,
             // then the low band's six.

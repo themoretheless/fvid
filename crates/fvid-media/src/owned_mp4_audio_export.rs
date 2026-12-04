@@ -475,8 +475,7 @@ fn supports_from_reader(
     if target.is_none() && output != i32::from(channels) && !aac_fold
         && (!((channels <= 2 && (1..=8).contains(&output))
             || (channels <= 8 && matches!(output, 1 | 2)))
-            || !crate::owned_pcm_channels::standard_mask(channels)
-                .is_some_and(|standard| standard == u64::from(mask)))
+            || !crate::owned_pcm_channels::rematrix_layout_supported(channels, mask))
     {
         return false;
     }
@@ -609,7 +608,7 @@ fn apply_from_descriptor_and_reader(
         rate,
         channels,
         if precise { 64 } else { 32 },
-        stage2_frames.max(1024),
+        stage2_frames,
         info.len(),
         aac_fold,
         transform,

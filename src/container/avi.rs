@@ -289,14 +289,16 @@ impl Avi {
             .min(bytes.len());
         for chunk in Chunks::range(bytes, 12, end) {
             match chunk.id {
-                id if id == *b"LIST" => match id_at(bytes, chunk.start) {
-                    Some(kind) if kind == *b"hdrl" && hdrl.is_none() => hdrl = Some(chunk),
-                    Some(kind) if kind == *b"movi" && movi.is_none() => movi = Some(chunk),
-                    // `INFO` is a title and a comment; a second `movi` is what a writer
-                    // that ran past the 1 GB one index can reach opens. Neither holds a
-                    // stream's geometry.
-                    _ => {}
-                },
+                id if id == *b"LIST" && chunk.end - chunk.start >= 4 => {
+                    match id_at(bytes, chunk.start) {
+                        Some(kind) if kind == *b"hdrl" && hdrl.is_none() => hdrl = Some(chunk),
+                        Some(kind) if kind == *b"movi" && movi.is_none() => movi = Some(chunk),
+                        // `INFO` is a title and a comment; a second `movi` is what a writer
+                        // that ran past the 1 GB one index can reach opens. Neither holds a
+                        // stream's geometry.
+                        _ => {}
+                    }
+                }
                 id if id == *b"idx1" && index.is_none() => index = Some(chunk),
                 // `JUNK` is the space a writer left for an index it may never come back
                 // to write, and `on2f`/`vprp` are a picture's own notes.
@@ -321,7 +323,10 @@ impl Avi {
                     u32_at(bytes, chunk.start + MAIN_STREAMS).and_then(|n| usize::try_from(n).ok());
                 continue;
             }
-            if chunk.id != *b"LIST" || id_at(bytes, chunk.start) != Some(*b"strl") {
+            if chunk.id != *b"LIST"
+                || chunk.end - chunk.start < 4
+                || id_at(bytes, chunk.start) != Some(*b"strl")
+            {
                 continue;
             }
             if groups.len() >= limits.streams {
@@ -474,6 +479,9 @@ fn records(
         };
         open.last_mut().expect("the run is still open").at = next;
         if chunk.id == *b"LIST" {
+            if chunk.end - chunk.start < 4 {
+                continue;
+            }
             if depth >= NESTING {
                 return Err(invalid(&format!(
                     "a movi list {NESTING} groups deep is not a grouping this reader follows"
@@ -1203,5 +1211,27 @@ mod tests {
         records(&lying, &movi, &Limits::default(), 1, &mut found).expect("whole record");
         assert_eq!(found[0].len(), 1);
         assert_eq!(found[0][0].len, 1_024);
+    }
+
+    #[test]
+    fn empty_list_chunk_does_not_read_following_chunk_id_as_form_type() {
+        let groups = [(strh(b"auds", 2_041, 48_000, 1), ima())];
+        let valid = file(&groups, &[(0, 1_024, *b"wb")], false);
+        // Prepend a 0-byte LIST chunk right before the real LIST hdrl; its following bytes are "LIST",
+        // not "hdrl", and even if "hdrl" followed directly, a 0-byte LIST has no 4-byte subtype.
+        let mut injected = Vec::new();
+        injected.extend_from_slice(b"RIFF");
+        injected.extend_from_slice(&0u32.to_le_bytes());
+        injected.extend_from_slice(b"AVI ");
+        injected.extend_from_slice(b"LIST");
+        injected.extend_from_slice(&0u32.to_le_bytes());
+        // Follow immediately with raw "hdrl" JUNK so id_at(chunk.start) would have seen "hdrl"!
+        injected.extend_from_slice(b"hdrl");
+        injected.extend_from_slice(&0u32.to_le_bytes());
+        injected.extend_from_slice(&valid[12..]);
+        let riff_len = (injected.len() - 8) as u32;
+        injected[4..8].copy_from_slice(&riff_len.to_le_bytes());
+        let parsed = Avi::parse(&injected, &Limits::default()).expect("ignores 0-byte LIST");
+        assert_eq!(parsed.audio().len(), 1);
     }
 }

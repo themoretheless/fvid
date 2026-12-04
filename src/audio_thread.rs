@@ -1,7 +1,7 @@
 //! Audio decode thread that runs independently from video decoding.
 //! Reads encoded packets, decodes them to PCM, and pushes to the audio backend.
 use crate::audio::{AudioBackend, AudioDecode, AudioStream};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -69,7 +69,7 @@ pub enum AudioEvent {
 
 /// Handle to the audio decoding thread; dropping it stops the thread.
 pub struct AudioPlayback {
-    commands: SyncSender<Command>,
+    commands: Sender<Command>,
     events: Receiver<AudioEvent>,
     generation: u64,
     pending_position: Option<(u64, Duration)>,
@@ -112,7 +112,7 @@ impl AudioPlayback {
         let timescale = stream.timescale();
         let duration = Arc::new(Mutex::new(stream.duration()));
         let duration_clone = duration.clone();
-        let (commands, command_rx) = sync_channel(16);
+        let (commands, command_rx) = channel();
         let (event_tx, events) = sync_channel(QUEUE);
         let position = Arc::new(Mutex::new(Duration::ZERO));
         let position_clone = position.clone();
@@ -228,10 +228,12 @@ impl AudioPlayback {
 
     /// Seek the audio clock to a stream position.
     pub fn seek(&mut self, target: Duration) {
-        self.generation += 1;
-        if self.timescale > 0 && self.commands.send(Command::SeekTime(target)).is_ok() {
-            self.navigation_request += 1;
-            self.pending_position = Some((self.navigation_request, target));
+        if self.timescale > 0 {
+            self.generation += 1;
+            if self.commands.send(Command::SeekTime(target)).is_ok() {
+                self.navigation_request += 1;
+                self.pending_position = Some((self.navigation_request, target));
+            }
         }
     }
 
@@ -269,13 +271,7 @@ impl AudioPlayback {
 
 impl Drop for AudioPlayback {
     fn drop(&mut self) {
-        while self.commands.try_send(Command::Stop).is_err() {
-            while self.events.try_recv().is_ok() {}
-            if self.thread.as_ref().is_none_or(|t| t.is_finished()) {
-                break;
-            }
-            thread::sleep(Duration::from_micros(200));
-        }
+        let _ = self.commands.send(Command::Stop);
         if let Some(thread) = self.thread.take() {
             while !thread.is_finished() {
                 while self.events.try_recv().is_ok() {}
@@ -1875,7 +1871,7 @@ mod exact_seek_clock_regressions {
             std::io::Cursor::new(bytes.as_slice()),Default::default()).unwrap();
         let packet=source.next_packet().unwrap().unwrap();
         assert_eq!(packet.pts,9_000_000_000_001_000_000);
-        let (commands,received)=sync_channel(QUEUE);
+        let (commands,received)=channel();
         let (_,events)=sync_channel(QUEUE);
         let mut playback=AudioPlayback{commands,events,generation:0,stopped:Default::default(),pending_position:None,navigation_generation:Default::default(),navigation_request:0,thread:None,
             position:Arc::new(Mutex::new(Duration::ZERO)),timescale:source.timescale(),duration:Arc::new(Mutex::new(None))};
@@ -2050,7 +2046,7 @@ mod sample_seek_clock_regressions {
     #[test]
     fn inverse_seek_recovers_floored_sample_boundaries_and_keeps_other_targets_floored() {
         for scale in [8000u32,44100,48000,1_000_000_000] {
-            let (commands,received)=sync_channel(QUEUE);let (_,events)=sync_channel(QUEUE);
+            let (commands,received)=channel();let (_,events)=sync_channel(QUEUE);
             let mut playback=AudioPlayback{commands,events,generation:0,stopped:Default::default(),pending_position:None,navigation_generation:Default::default(),navigation_request:0,thread:None,position:Arc::new(Mutex::new(Duration::ZERO)),timescale:scale,duration:Arc::new(Mutex::new(None))};
             for tick in [0u64,1,2,7,2816,12032,9_000_000_000_000_000_000,i64::MAX as u64] {
                 let rate=u64::from(scale);let target=Duration::new(tick/rate,((tick%rate)*1_000_000_000/rate) as u32);
@@ -2112,5 +2108,55 @@ mod worker_loss_regressions {
         };
         assert!(error.contains("stopped unexpectedly"), "{error}");
         assert!(playback.poll().is_none(), "the loss is reported once");
+    }
+
+    #[test]
+    fn command_bursts_never_block_and_zero_timescale_seek_keeps_generation_intact() {
+        let (commands, received) = channel();
+        let (_, events) = sync_channel(QUEUE);
+        let mut zero_ts = AudioPlayback {
+            commands,
+            events,
+            generation: 0,
+            stopped: Default::default(),
+            pending_position: None,
+            navigation_generation: Default::default(),
+            navigation_request: 0,
+            thread: None,
+            position: Arc::new(Mutex::new(Duration::ZERO)),
+            timescale: 0,
+            duration: Arc::new(Mutex::new(None)),
+        };
+        zero_ts.seek(Duration::from_secs(3));
+        assert_eq!(zero_ts.generation, 0, "zero-timescale seek must not advance generation");
+        assert_eq!(zero_ts.navigation_request, 0);
+        assert!(received.try_recv().is_err());
+
+        let (commands, received) = channel();
+        let (_, events) = sync_channel(QUEUE);
+        let mut playback = AudioPlayback {
+            commands,
+            events,
+            generation: 0,
+            stopped: Default::default(),
+            pending_position: None,
+            navigation_generation: Default::default(),
+            navigation_request: 0,
+            thread: None,
+            position: Arc::new(Mutex::new(Duration::ZERO)),
+            timescale: 48_000,
+            duration: Arc::new(Mutex::new(None)),
+        };
+        for step in 0..128u64 {
+            playback.play();
+            playback.set_volume(500);
+            playback.seek(Duration::from_millis(step * 10));
+            playback.pause();
+        }
+        let mut count = 0usize;
+        while received.try_recv().is_ok() {
+            count += 1;
+        }
+        assert_eq!(count, 512);
     }
 }

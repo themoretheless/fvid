@@ -199,14 +199,16 @@ impl IcsInfo {
                 }
                 let implicit = resilience && (codebook == 11 || codebook >= 16);
                 let mut length = usize::from(implicit);
-                while !implicit {
-                    let increment = cursor.read(width)?;
-                    length += increment as usize;
-                    if length > self.max_sfb as usize - codebooks.len() {
-                        return Err(invalid("AAC section exceeds max_sfb"));
-                    }
-                    if increment != escape {
-                        break;
+                if !implicit {
+                    loop {
+                        let increment = cursor.read(width)?;
+                        length += increment as usize;
+                        if length > self.max_sfb as usize - codebooks.len() {
+                            return Err(invalid("AAC section exceeds max_sfb"));
+                        }
+                        if increment != escape {
+                            break;
+                        }
                     }
                 }
                 if length == 0 {

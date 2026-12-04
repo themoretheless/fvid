@@ -311,11 +311,7 @@ pub(crate) fn supports_from_file(
             target == i32::from(channels)
                 || (((channels <= 8 && matches!(target, 1 | 2))
                     || (channels <= 2 && (1..=8).contains(&target)))
-                    && ((channels <= 2 && mask == 0)
-                        || (mask != 0
-                            && crate::owned_pcm_channels::rematrix_layout_supported(
-                                channels, mask,
-                            ))))
+                    && crate::owned_pcm_channels::rematrix_layout_supported(channels, mask))
         }
         Err(error) => error.starts_with("controlled memory budget exceeded:"),
     }

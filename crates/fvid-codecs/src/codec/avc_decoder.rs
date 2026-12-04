@@ -44,6 +44,37 @@ struct Parameters {
     pps_nals: Vec<(u32, Vec<u8>)>,
     pairs: Vec<(Sps, Pps)>,
 }
+impl Parameters {
+    fn storage_bytes(&self) -> usize {
+        let mut total = self
+            .sets
+            .len()
+            .saturating_mul(std::mem::size_of::<Sps>())
+            .saturating_add(
+                self.pairs
+                    .len()
+                    .saturating_mul(std::mem::size_of::<(Sps, Pps)>()),
+            );
+        for (_, nal) in &self.pps_nals {
+            total = total.saturating_add(nal.len());
+        }
+        for (_, pps) in &self.pairs {
+            match &pps.slice_groups {
+                super::avc::SliceGroups::Interleaved(runs) => {
+                    total = total.saturating_add(runs.len().saturating_mul(4));
+                }
+                super::avc::SliceGroups::Foreground(rects) => {
+                    total = total.saturating_add(rects.len().saturating_mul(8));
+                }
+                super::avc::SliceGroups::Explicit { map, .. } => {
+                    total = total.saturating_add(map.len());
+                }
+                _ => {}
+            }
+        }
+        total
+    }
+}
 pub struct AvcDecoder {
     colour_plane: Option<u8>,
     separate_decoders: Option<Box<[AvcDecoder; 3]>>,
@@ -606,6 +637,11 @@ impl AvcDecoder {
                         .ok_or_else(|| invalid("AVC updated PPS has no valid SPS"))
                 })
                 .collect::<Result<_>>()?;
+            if params.storage_bytes() > self.budget {
+                return Err(invalid(
+                    "AVC updated parameter sets exceed decoder memory budget",
+                ));
+            }
         }
         Ok(updated)
     }
@@ -631,6 +667,9 @@ impl AvcDecoder {
         packet: &[u8],
         allow_reordering: bool,
     ) -> Result<Option<Arc<IntraPicture>>> {
+        if self.colour_plane.is_none() && packet.len() > self.budget {
+            return Err(invalid("AVC access unit exceeds decoder memory budget"));
+        }
         if let Some(params) = self.updated_parameters(packet)? {
             self.params = params;
         }
@@ -1662,5 +1701,13 @@ mod tests {
         let error = decoder.decode(&packet(&[idr])).err().unwrap();
         assert!(error.to_string().contains("references exceed"));
         assert!(decoder.active_sps.is_none());
+    }
+    #[test]
+    fn oversized_non_vcl_access_unit_is_rejected_by_decoder_budget() {
+        let mut decoder = AvcDecoder::new(&configuration(), 4096).unwrap();
+        let big_sei = vec![6u8; 8192];
+        let au = packet(&[&big_sei]);
+        let err = decoder.decode(&au).unwrap_err().to_string();
+        assert!(err.contains("budget"), "{err}");
     }
 }

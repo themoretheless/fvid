@@ -206,29 +206,38 @@ impl ExactVideoEdits {
         Ok((wanted, source.starts_at_first_sample() && self.index == 0))
     }
     pub(crate) fn cache_packets(&self, track: &Track) -> Vec<(u64, u64, Duration, Duration)> {
-        track
-            .samples
-            .expanded()
-            .unwrap_or(&[])
-            .iter()
-            .flat_map(|sample| {
-                self.windows.iter().filter_map(move |w| {
-                    let start = (i128::from(sample.pts) * self.factor).max(w.media);
-                    let end = ((i128::from(sample.pts) + i128::from(sample.duration))
-                        * self.factor)
-                        .min(w.end);
-                    if end <= start {
-                        return None;
-                    }
-                    Some((
-                        sample.offset,
-                        sample.offset.saturating_add(u64::from(sample.size)),
-                        self.time(start - w.media + w.movie)?,
-                        self.time(end - w.media + w.movie)?,
-                    ))
-                })
-            })
-            .collect()
+        const MAX_CACHE_PACKETS: usize = 262_144;
+        let samples = track.samples.expanded().unwrap_or(&[]);
+        if samples.is_empty() || self.windows.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for sample in samples {
+            for w in &self.windows {
+                let start = (i128::from(sample.pts) * self.factor).max(w.media);
+                let end = ((i128::from(sample.pts) + i128::from(sample.duration)) * self.factor)
+                    .min(w.end);
+                if end <= start {
+                    continue;
+                }
+                let (Some(movie_start), Some(movie_end)) = (
+                    self.time(start - w.media + w.movie),
+                    self.time(end - w.media + w.movie),
+                ) else {
+                    continue;
+                };
+                if out.len() >= MAX_CACHE_PACKETS {
+                    return out;
+                }
+                out.push((
+                    sample.offset,
+                    sample.offset.saturating_add(u64::from(sample.size)),
+                    movie_start,
+                    movie_end,
+                ));
+            }
+        }
+        out
     }
     pub(crate) fn advance<R: Read + Seek>(
         &mut self,

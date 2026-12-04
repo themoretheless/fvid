@@ -363,7 +363,18 @@ fn take_startup_cache(slot: &Mutex<Option<CachedBytes>>, length: u64) -> Option<
     if length > cache._reservation.0 {
         return None;
     }
-    cache.bytes.truncate(usize::try_from(length).ok()?);
+    let len_usize = usize::try_from(length).ok()?;
+    cache.bytes.truncate(len_usize);
+    let unused = cache._reservation.0 - length;
+    if unused > 0 {
+        // Release excess reservation bytes (and shrink oversize heap capacity) so
+        // reserving a 512 MiB startup buffer for a small clip does not lock 511 MiB.
+        if cache.bytes.capacity().saturating_sub(len_usize) > (16 << 20) {
+            cache.bytes.shrink_to_fit();
+        }
+        RAM_RESERVED.fetch_sub(unused, Ordering::AcqRel);
+        cache._reservation.0 = length;
+    }
     Some(cache)
 }
 
@@ -577,13 +588,13 @@ impl Spool {
         // the whole item locally as soon as it reaches the end, which is all a
         // short item's reader was asking for.
         let lead = lead.min(size);
-        let spool_path = temporary(path, size);
         let slots = lead.div_ceil(CHUNK) + 3;
-        let (spool, mut writer) = if ram {
+        let (spool_path, spool, mut writer) = if ram {
             let capacity = slots.checked_mul(CHUNK).ok_or(io::ErrorKind::OutOfMemory)?;
             let cache = allocate_cache(capacity).ok_or(io::ErrorKind::OutOfMemory)?;
             let data = Arc::new(Mutex::new(cache));
             (
+                temporary(path, size),
                 Backing::Ram {
                     data: data.clone(),
                     position: 0,
@@ -591,15 +602,49 @@ impl Spool {
                 Backing::Ram { data, position: 0 },
             )
         } else {
-            let spool = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&spool_path)?;
-            spool.set_len(slots * CHUNK)?;
-            let writer = OpenOptions::new().write(true).open(&spool_path)?;
-            (Backing::Disk(spool), Backing::Disk(writer))
+            let mut opened = None;
+            for _ in 0..100 {
+                let candidate = temporary(path, size);
+                let mut opts = OpenOptions::new();
+                opts.read(true).write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                match opts.open(&candidate) {
+                    Ok(spool) => {
+                        opened = Some((candidate, spool));
+                        break;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            let (spool_path, spool) = opened.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "cannot reserve unique disk spool file",
+                )
+            })?;
+            if let Err(err) = spool.set_len(slots * CHUNK) {
+                let _ = std::fs::remove_file(&spool_path);
+                return Err(err);
+            }
+            let writer = match spool.try_clone() {
+                Ok(writer) => writer,
+                Err(err) => {
+                    let _ = std::fs::remove_file(&spool_path);
+                    return Err(err);
+                }
+            };
+            #[cfg(unix)]
+            {
+                // Unlink immediately after opening both file descriptors so crashes
+                // or SIGKILL never leave 259 MiB spool files in /tmp.
+                let _ = std::fs::remove_file(&spool_path);
+            }
+            (spool_path, Backing::Disk(spool), Backing::Disk(writer))
         };
         let shared = Arc::new(Shared {
             held: Arc::new(AtomicU64::new(0)),
@@ -897,54 +942,7 @@ pub fn fits_memory(item_bytes: u64, _duration: Option<Duration>, available: u64)
 }
 
 pub fn available_memory() -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        let info = fs::read_to_string("/proc/meminfo").ok()?;
-        let line = info
-            .lines()
-            .find(|line| line.starts_with("MemAvailable:"))?;
-        return line
-            .split_whitespace()
-            .nth(1)?
-            .parse::<u64>()
-            .ok()?
-            .checked_mul(1024);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let output = std::process::Command::new("/usr/bin/vm_stat")
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let info = String::from_utf8(output.stdout).ok()?;
-        let page = info
-            .lines()
-            .next()?
-            .split("page size of ")
-            .nth(1)?
-            .split_whitespace()
-            .next()?
-            .parse::<u64>()
-            .ok()?;
-        let mut pages = 0u64;
-        for line in info.lines() {
-            if line.starts_with("Pages free:") || line.starts_with("Pages inactive:") {
-                pages = pages.checked_add(
-                    line.split(':')
-                        .nth(1)?
-                        .trim()
-                        .trim_end_matches('.')
-                        .parse::<u64>()
-                        .ok()?,
-                )?;
-            }
-        }
-        pages.checked_mul(page)
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    None
+    fvid_platform::available_memory()
 }
 
 impl Source {
@@ -1124,7 +1122,7 @@ mod ram_tests {
         let reused = take_startup_cache(&slot, 1 << 20).unwrap();
         assert_eq!(reused.bytes.as_ptr(), pointer);
         assert_eq!(reused.bytes.len(), 1 << 20);
-        assert_eq!(reused._reservation.0, 8 << 20);
+        assert_eq!(reused._reservation.0, 1 << 20);
         assert!(slot.lock().unwrap().is_none());
     }
 

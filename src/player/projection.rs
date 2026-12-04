@@ -667,9 +667,20 @@ impl Player {
             return;
         }
         let beside = snapshot_name(&path, self.timeline().0.unwrap_or_default());
-        let target = self.snapshot_dir.as_ref().map_or_else(|| beside.clone(), |directory| {
-            directory.join(beside.file_name().expect("snapshot name has a file component"))
-        });
+        let file_name = beside.file_name().expect("snapshot name has a file component");
+        let target = if let Some(directory) = &self.snapshot_dir {
+            directory.join(file_name)
+        } else if self
+            .network_input
+            .as_ref()
+            .is_some_and(|input| input.path() == path)
+        {
+            // Do not save snapshots inside the ephemeral /tmp/fvid-http-* directory,
+            // which is deleted when the stream closes.
+            Path::new(".").join(file_name)
+        } else {
+            beside.clone()
+        };
         let bytes = match self.picture() {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -683,10 +694,44 @@ impl Player {
             self.show_osd(format!("Snapshot failed: {error}"));
             return;
         }
-        match std::fs::write(&target, bytes) {
+        // Refuse to overwrite an existing file or follow a dangling symlink; if
+        // the exact millisecond name is already taken, append a numeric suffix.
+        let mut chosen = target.clone();
+        let stem = target
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let parent = target.parent().unwrap_or(Path::new("."));
+        let mut written = Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "snapshot destination already exists",
+        ));
+        for suffix in 0..100u32 {
+            if suffix > 0 {
+                chosen = parent.join(format!("{stem}-{suffix}.png"));
+            }
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&chosen)
+            {
+                Ok(mut out) => {
+                    use std::io::Write;
+                    written = out.write_all(&bytes);
+                    break;
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => {
+                    written = Err(err);
+                    break;
+                }
+            }
+        }
+        match written {
             Ok(()) => self.show_osd(format!(
                 "Saved {}",
-                target.file_name().unwrap_or_default().to_string_lossy()
+                chosen.file_name().unwrap_or_default().to_string_lossy()
             )),
             Err(error) => self.show_osd(format!("Snapshot failed: {error}")),
         }

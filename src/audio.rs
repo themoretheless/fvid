@@ -171,6 +171,12 @@ impl Stretch {
     /// A stretch of interleaved `channels` audio at `milli`/1000 of the recorded
     /// rate.
     pub fn new(channels: usize, milli: u32) -> Self {
+        let mut held = Vec::new();
+        let mut segment = Vec::new();
+        if let Some(cap) = STRETCH_FADE.checked_mul(channels) {
+            let _ = held.try_reserve_exact(cap);
+            let _ = segment.try_reserve_exact(cap);
+        }
         Self {
             channels,
             milli,
@@ -181,8 +187,8 @@ impl Stretch {
             nominal: 0,
             retired: 0,
             rendered: 0,
-            held: Vec::new(),
-            segment: Vec::new(),
+            held,
+            segment,
             taken: STRETCH_FADE,
         }
     }

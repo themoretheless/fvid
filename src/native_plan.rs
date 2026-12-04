@@ -138,20 +138,13 @@ pub fn decode_audio_with_options(
             return Err("controlled memory budget exceeded".into());
         }
         if transform.channels.is_some_and(|n| n != i32::from(info.channels)) {
-            if info.codec.starts_with("pcm_") && info.channel_mask.is_none() && info.channels > 2 {
-                return Err("PCM channel conversion requires a known speaker layout".into());
-            }
             if !(1..=8).contains(&info.channels) {
                 return Err("native audio rematrixing supports 1..=8 input channels".into());
             }
-            if info.channel_mask.is_some_and(|mask| {
-                !((info.channels <= 2 && mask == 0)
-                    || (mask != 0
-                        && fvid_media::owned_pcm_channels::rematrix_layout_supported(
-                            info.channels,
-                            mask,
-                        )))
-            }) {
+            if !fvid_media::owned_pcm_channels::rematrix_layout_supported(
+                info.channels,
+                info.channel_mask.unwrap_or(0),
+            ) {
                 return Err("native audio rematrixing requires a supported speaker layout".into());
             }
         }

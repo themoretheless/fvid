@@ -14,7 +14,10 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
-        mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, sync_channel},
+        mpsc::{
+            Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, TrySendError, channel,
+            sync_channel,
+        },
     },
     thread,
     time::Duration,
@@ -289,7 +292,7 @@ type CachePackets = Arc<std::sync::RwLock<Arc<[(u64, u64, Duration, Duration)]>>
 pub struct Playback {
     seek_cache_status: Option<crate::playback_webm::SeekCacheStatus>,
     cache_packets: CachePackets,
-    commands: SyncSender<Command>,
+    commands: Sender<Command>,
     events: Receiver<(u64, Event)>,
     /// How many pictures the event queue can hold; `filled` is measured against it.
     depth: usize,
@@ -341,7 +344,7 @@ impl Playback {
             frame_bytes = frame_bytes.max(surface.storage_bytes());
         }
         let depth = queue_depth(reader.frame_period(), frame_bytes);
-        let (commands, command_rx) = sync_channel(16);
+        let (commands, command_rx) = channel();
         let (stage_tx, stage_rx) = sync_channel::<Stage>(1);
         let (event_tx, events) = sync_channel(depth);
         let filled = Arc::new(AtomicUsize::new(0));
@@ -365,9 +368,8 @@ impl Playback {
                 // same baked table to the window with itself.
                 let grade = grade.map(Arc::new);
                 for stage in stage_rx {
-                    // Freeing a slot must wake the producer immediately. A full
-                    // control queue already contains messages that will wake it.
-                    let _ = stage_ready.try_send(Command::StageReady);
+                    // Freeing a slot wakes the producer without ever blocking.
+                    let _ = stage_ready.send(Command::StageReady);
                     let generation = match &stage {
                         Stage::Raw { generation, .. } | Stage::Event(_, generation) => *generation,
                     };
@@ -505,13 +507,7 @@ impl Playback {
 
 impl Drop for Playback {
     fn drop(&mut self) {
-        while self.commands.try_send(Command::Stop).is_err() {
-            while self.events.try_recv().is_ok() {}
-            if self.decoder.as_ref().is_none_or(|t| t.is_finished()) {
-                break;
-            }
-            thread::sleep(Duration::from_micros(200));
-        }
+        let _ = self.commands.send(Command::Stop);
         if let Some(thread) = self.decoder.take() {
             while !thread.is_finished() {
                 while self.events.try_recv().is_ok() {}
@@ -571,7 +567,16 @@ impl<R: BufRead + Seek> Worker<R> {
     }
     fn sync_cache_packets(&mut self) {
         let current = self.reader.cache_packet_count();
-        if current != self.indexed_count {
+        // Coalesce progressive cluster index updates geometrically so a long
+        // streaming WebM with thousands of clusters does not rebuild O(C * N)
+        // cache packet vectors on the decode thread.
+        let fully_done = !self.reader.seekable() || self.ended;
+        if current != self.indexed_count
+            && (self.indexed_count == 0
+                || fully_done
+                || current < self.indexed_count
+                || current >= self.indexed_count.saturating_add(256).max(self.indexed_count * 5 / 4))
+        {
             let snapshot: Arc<[(u64, u64, Duration, Duration)]> =
                 Arc::from(self.reader.cache_packets());
             *self

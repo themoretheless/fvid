@@ -1274,7 +1274,8 @@ use super::*;
             IDENTITY_ADJUST,
             None,
             0,
-        );
+        )
+        .unwrap();
         assert_eq!(
             read_picture(&device, &queue, &gpu, 64, 64),
             painted(&device, &queue, &picture, None)
@@ -1877,7 +1878,8 @@ use super::*;
         adjust: [f32; 5],
     ) -> Vec<u8> {
         let (width, height) = (frame.width, frame.height);
-        gpu.upload(device, queue, frame, 0, [0.0, 0.0, 1.0, 1.0], adjust, grade, 0);
+        gpu.upload(device, queue, frame, 0, [0.0, 0.0, 1.0, 1.0], adjust, grade, 0)
+            .unwrap();
         read_picture(device, queue, gpu, width, height)
     }
     fn read_picture(
@@ -2416,7 +2418,8 @@ use super::*;
                     IDENTITY_ADJUST,
                     None,
                     0,
-                );
+                )
+                .unwrap();
                 let plain = read_picture(&device, &queue, &gpu, 64, 64);
                 let mut expected: Vec<u8> = plain
                     .chunks_exact(4)
@@ -2432,7 +2435,8 @@ use super::*;
                     IDENTITY_ADJUST,
                     Some(&grade),
                     0,
-                );
+                )
+                .unwrap();
                 let shown = read_picture(&device, &queue, &gpu, 64, 64);
                 let worst = worst_between(&shown, &expected);
                 assert!(

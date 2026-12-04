@@ -509,7 +509,7 @@ pub(crate) fn planar_yuv_slice_to_rgb(
     if !kr.is_finite() || !kb.is_finite() || kr < 0.0 || kb < 0.0 || kr + kb >= 1.0 {
         return Err(invalid("invalid planar colour matrix"));
     }
-    const SHIFT: u32 = 24;
+    const SHIFT: u32 = 36;
     const FP_ONE: f64 = (1u64 << SHIFT) as f64;
     const HALF: i64 = 1i64 << (SHIFT - 1);
     let scale = 1i64 << (depth - 8);

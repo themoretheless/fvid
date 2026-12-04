@@ -372,9 +372,7 @@ mod tests {
                                 LongStop if i < n => (i as isize - offset as isize, short),
                                 _ => (i as isize, size),
                             };
-                            let weight = if position < 0 {
-                                0.0
-                            } else if position >= 2 * length as isize {
+                            let weight = if position < 0 || position >= 2 * length as isize {
                                 0.0
                             } else {
                                 let half_shape = if block == 0 && i < size {

@@ -13,11 +13,16 @@ thread_local! {
     static LAST_ERROR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 fn set_error(message: impl AsRef<str>) {
-    LAST_ERROR.with(|value| {
-        let message = message.as_ref();
-        let mut end = message.len().min(4096);
-        while !message.is_char_boundary(end) { end -= 1; }
-        let mut value = value.borrow_mut(); value.clear(); value.push_str(&message[..end]);
+    let _ = LAST_ERROR.try_with(|value| {
+        if let Ok(mut slot) = value.try_borrow_mut() {
+            let message = message.as_ref();
+            let mut end = message.len().min(4096);
+            while !message.is_char_boundary(end) {
+                end -= 1;
+            }
+            slot.clear();
+            slot.push_str(&message[..end]);
+        }
     });
 }
 /// UTF-8 diagnostic for the last source open/frame/fit operation on this thread.
@@ -27,13 +32,26 @@ fn set_error(message: impl AsRef<str>) {
 /// Non-null output must reference capacity writable bytes, with no live alias.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fvid_camera_error(output: *mut u8, capacity: usize) -> usize {
-    LAST_ERROR.with(|value| {
-        let value = value.borrow();
-        if !output.is_null() {
-            unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), output, capacity.min(value.len())); }
-        }
-        value.len()
-    })
+    catch_unwind(AssertUnwindSafe(|| {
+        LAST_ERROR
+            .try_with(|value| {
+                let Ok(value) = value.try_borrow() else {
+                    return 0;
+                };
+                if !output.is_null() {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            value.as_ptr(),
+                            output,
+                            capacity.min(value.len()),
+                        );
+                    }
+                }
+                value.len()
+            })
+            .unwrap_or(0)
+    }))
+    .unwrap_or(0)
 }
 fn status(result: std::thread::Result<fvid::Result<()>>) -> i32 {
     match result {
@@ -105,14 +123,17 @@ pub unsafe extern "C" fn fvid_camera_open(
 /// Calls for the same handle must be serialized, including close.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fvid_camera_size(handle: *const CameraSource) -> CameraSize {
-    if handle.is_null() {
-        return CameraSize::default();
-    }
-    let [width, height] = unsafe { &*handle }.latest.dimensions();
-    CameraSize {
-        width: width as u32,
-        height: height as u32,
-    }
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return CameraSize::default();
+        }
+        let [width, height] = unsafe { &*handle }.latest.dimensions();
+        CameraSize {
+            width: width as u32,
+            height: height as u32,
+        }
+    }))
+    .unwrap_or_default()
 }
 /// Set EOF policy: 0 holds the last frame, 1 repeats the file.
 /// Returns 1 on success, -1 on invalid input or a failed handle. Invalid policy
@@ -122,17 +143,32 @@ pub unsafe extern "C" fn fvid_camera_size(handle: *const CameraSource) -> Camera
 /// Calls for the same handle must be serialized, including close.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fvid_camera_set_loop(handle: *mut CameraSource, enabled: u32) -> i32 {
-    set_error("");
-    if handle.is_null() { set_error("null camera handle"); return -1; }
-    let behavior = match enabled {
-        0 => CameraEndBehavior::Hold,
-        1 => CameraEndBehavior::Loop,
-        _ => { set_error("camera loop policy must be 0 or 1"); return -1; }
-    };
-    let source = unsafe { &mut *handle };
-    if source.failed { set_error("camera source failed; close and reopen it"); return -1; }
-    source.source.set_end_behavior(behavior);
-    1
+    catch_unwind(AssertUnwindSafe(|| {
+        set_error("");
+        if handle.is_null() {
+            set_error("null camera handle");
+            return -1;
+        }
+        let behavior = match enabled {
+            0 => CameraEndBehavior::Hold,
+            1 => CameraEndBehavior::Loop,
+            _ => {
+                set_error("camera loop policy must be 0 or 1");
+                return -1;
+            }
+        };
+        let source = unsafe { &mut *handle };
+        if source.failed {
+            set_error("camera source failed; close and reopen it");
+            return -1;
+        }
+        source.source.set_end_behavior(behavior);
+        1
+    }))
+    .unwrap_or_else(|_| {
+        set_error("camera loop configuration panicked");
+        -1
+    })
 }
 
 /// Copies tightly packed BGRA for a media position. Returns 1 on success and -1 on error. An error poisons the handle: close and reopen it.
@@ -186,7 +222,12 @@ pub unsafe extern "C" fn fvid_camera_frame(
         }
         Ok(Err(error)) => { set_error(error.to_string()); -1 },
         Ok(Ok(false)) => {
-            if LAST_ERROR.with(|error| error.borrow().is_empty()) { set_error("camera source produced no frame"); }
+            if LAST_ERROR
+                .try_with(|error| error.try_borrow().is_ok_and(|s| s.is_empty()))
+                .unwrap_or(false)
+            {
+                set_error("camera source produced no frame");
+            }
             -1
         },
         Err(_) => { set_error("camera source decoding panicked"); -1 },
@@ -197,9 +238,11 @@ pub unsafe extern "C" fn fvid_camera_frame(
 /// handle is invalid after this call and must never be reused or closed twice.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fvid_camera_close(handle: *mut CameraSource) {
-    if !handle.is_null() {
-        drop(unsafe { Box::from_raw(handle) });
-    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !handle.is_null() {
+            drop(unsafe { Box::from_raw(handle) });
+        }
+    }));
 }
 
 /// # Safety
@@ -238,9 +281,12 @@ pub extern "C" fn fvid_camera_clock_open(now: u64) -> *mut fvid::virtual_camera:
 /// Create an exact rational-rate camera clock; null on invalid rate.
 #[unsafe(no_mangle)]
 pub extern "C" fn fvid_camera_clock_open_rate(numerator: u32, denominator: u32, now: u64) -> *mut fvid::virtual_camera::CameraClock {
-    fvid::virtual_camera::CameraClock::new(numerator, denominator, now)
-        .map(|clock| Box::into_raw(Box::new(clock)))
-        .unwrap_or(std::ptr::null_mut())
+    catch_unwind(AssertUnwindSafe(|| {
+        fvid::virtual_camera::CameraClock::new(numerator, denominator, now)
+            .map(|clock| Box::into_raw(Box::new(clock)))
+            .unwrap_or(std::ptr::null_mut())
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 #[repr(C)]
 #[derive(Default)]
@@ -258,23 +304,26 @@ pub unsafe extern "C" fn fvid_camera_clock_poll(
     now: u64,
     output: *mut ClockTick,
 ) -> i32 {
-    if clock.is_null() || output.is_null() {
-        return -1;
-    }
-    match unsafe { &mut *clock }.poll(now) {
-        Ok(Some(tick)) => {
-            unsafe {
-                *output = ClockTick {
-                    sequence: tick.sequence,
-                    host_ns: tick.host_time_ns,
-                    media_ns: tick.media_time_ns,
-                };
-            }
-            1
+    catch_unwind(AssertUnwindSafe(|| {
+        if clock.is_null() || output.is_null() {
+            return -1;
         }
-        Ok(None) => 0,
-        Err(_) => -1,
-    }
+        match unsafe { &mut *clock }.poll(now) {
+            Ok(Some(tick)) => {
+                unsafe {
+                    *output = ClockTick {
+                        sequence: tick.sequence,
+                        host_ns: tick.host_time_ns,
+                        media_ns: tick.media_time_ns,
+                    };
+                }
+                1
+            }
+            Ok(None) => 0,
+            Err(_) => -1,
+        }
+    }))
+    .unwrap_or(-1)
 }
 /// Commands: 0 seek to value ns, 1 pause (value != 0), 2 loop duration (0 disables).
 /// # Safety
@@ -286,25 +335,30 @@ pub unsafe extern "C" fn fvid_camera_clock_control(
     value: u64,
     now: u64,
 ) -> i32 {
-    if clock.is_null() {
-        return -1;
-    }
-    let clock = unsafe { &mut *clock };
-    let result = match command {
-        0 => clock.seek(value, now),
-        1 => clock.set_paused(value != 0, now),
-        2 => clock.set_loop_duration((value != 0).then_some(value), now),
-        _ => return -1,
-    };
-    result.map(|_| 1).unwrap_or(-1)
+    catch_unwind(AssertUnwindSafe(|| {
+        if clock.is_null() {
+            return -1;
+        }
+        let clock = unsafe { &mut *clock };
+        let result = match command {
+            0 => clock.seek(value, now),
+            1 => clock.set_paused(value != 0, now),
+            2 => clock.set_loop_duration((value != 0).then_some(value), now),
+            _ => return -1,
+        };
+        result.map(|_| 1).unwrap_or(-1)
+    }))
+    .unwrap_or(-1)
 }
 /// # Safety
 /// Clock must be null or a uniquely owned live handle; it is invalid after this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fvid_camera_clock_close(clock: *mut fvid::virtual_camera::CameraClock) {
-    if !clock.is_null() {
-        drop(unsafe { Box::from_raw(clock) });
-    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !clock.is_null() {
+            drop(unsafe { Box::from_raw(clock) });
+        }
+    }));
 }
 
 /// Duration in nanoseconds, or zero when unknown. Does not scan the entire file.
@@ -312,11 +366,14 @@ pub unsafe extern "C" fn fvid_camera_clock_close(clock: *mut fvid::virtual_camer
 /// Handle must be null or live; all operations on the handle must be serialized.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fvid_camera_duration(handle: *const CameraSource) -> u64 {
-    if handle.is_null() {
-        0
-    } else {
-        unsafe { &*handle }.duration_ns
-    }
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() {
+            0
+        } else {
+            unsafe { &*handle }.duration_ns
+        }
+    }))
+    .unwrap_or(0)
 }
 
 /// Fit this source's BGRA samples into square output pixels, preserving display aspect.

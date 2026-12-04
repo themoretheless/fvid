@@ -420,6 +420,8 @@ fn invalid_export_geometry_and_unrepresentable_chroma_publish_nothing() {
     use fvid::native_geometry::{Transpose, VideoGeometry};
     let dir = directory();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/geometry/422.y4m");
+    let out_dir = dir.0.join("outputs");
+    std::fs::create_dir(&out_dir).unwrap();
     for geometry in [
         VideoGeometry {
             crop: Some([2, 0, 4, 2]),
@@ -429,22 +431,55 @@ fn invalid_export_geometry_and_unrepresentable_chroma_publish_nothing() {
             scale: Some([0, 2]),
             ..Default::default()
         },
-        VideoGeometry {
-            transpose: Some(Transpose::Clock),
-            ..Default::default()
-        },
     ] {
         assert!(
             fvid::native_export::export_y4m_transformed(
                 &source,
-                &dir.0.join("out.y4m"),
+                &out_dir.join("out.y4m"),
                 None,
                 &geometry
             )
             .is_err()
         );
-        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0);
     }
+
+    // 4:1:1 transposed 90 degrees becomes 1:4 vertical subsampling, which Y4M cannot represent.
+    let source_411 = dir.0.join("in411.y4m");
+    let mut y4m_411 = b"YUV4MPEG2 W4 H4 F24:1 Ip A1:1 C411\nFRAME\n".to_vec();
+    y4m_411.extend_from_slice(&[128u8; 16 + 4 + 4]);
+    std::fs::write(&source_411, y4m_411).unwrap();
+    assert!(
+        fvid::native_export::export_y4m_transformed(
+            &source_411,
+            &out_dir.join("out.y4m"),
+            None,
+            &VideoGeometry {
+                transpose: Some(Transpose::Clock),
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0);
+
+    // 4:2:2 transposed 90 degrees is valid C440 in Y4M.
+    let out_440 = out_dir.join("rotated440.y4m");
+    fvid::native_export::export_y4m_transformed(
+        &source,
+        &out_440,
+        None,
+        &VideoGeometry {
+            transpose: Some(Transpose::Clock),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let header_440 = std::fs::read(&out_440).unwrap();
+    assert!(
+        String::from_utf8_lossy(&header_440[..64]).contains(" C440"),
+        "expected C440 Y4M tag"
+    );
 }
 
 #[test]

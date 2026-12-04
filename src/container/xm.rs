@@ -667,7 +667,7 @@ fn lay_out_timeline(
 ) -> Result<(Vec<TimelineRow>, Vec<bool>, u64)> {
     let mut timeline: Vec<TimelineRow> = Vec::new();
     let mut continuations = Vec::new();
-    let mut entered: HashSet<usize> = HashSet::new();
+    let mut entered: HashSet<(usize, usize)> = HashSet::new();
     // E6x state belongs to each channel and survives order changes, as in FT2.
     let channels = patterns.first().map_or(0, Pattern::channels);
     let mut loop_states = Vec::new();
@@ -691,14 +691,14 @@ fn lay_out_timeline(
             order_entry = true;
             continue;
         }
-        // Finite local row repeats do not re-enter the order. Keep the existing
-        // one-pass policy for global order jumps entering row zero again.
+        // Finite local row repeats do not re-enter the order. Keep the one-pass
+        // policy for global order jumps entering any (order, row) state again.
         let continuation = delay_remaining != 0;
         let mut next_order = None;
         let mut loop_jump = false;
         let mut requested_delay = 0;
         if !continuation {
-            if order_entry && row == 0 && !entered.insert(order) {
+            if order_entry && !entered.insert((order, row)) {
                 break;
             }
             order_entry = false;
@@ -2135,5 +2135,42 @@ mod tests {
             assert_eq!(module.packet_time(index).0, row.start_microseconds);
             assert_eq!(module.packet_at_microsecond(row.start_microseconds), index);
         }
+    }
+
+    #[test]
+    fn jump_plus_nonzero_pattern_break_loop_terminates_after_one_pass() {
+        // Order 0 breaks into Order 1 row 2; Order 1 row 3 jumps + breaks back into Order 1 row 2.
+        let mut pat1: Vec<Vec<Cell>> = (0..4)
+            .map(|_| vec![cell(0, 0, 0, 0, 0), cell(0, 0, 0, 0, 0)])
+            .collect();
+        pat1[3] = vec![
+            cell(0, 0, 0, EFFECT_JUMP, 1),
+            cell(0, 0, 0, EFFECT_BREAK, 0x02),
+        ];
+        let bytes = write_module(&ModuleSpec {
+            version: 0x0104,
+            linear: true,
+            speed: 6,
+            bpm: 125,
+            orders: vec![0, 1],
+            patterns: vec![
+                vec![vec![
+                    cell(60, 1, 0x40, EFFECT_BREAK, 0x02),
+                    cell(0, 0, 0, 0, 0),
+                ]],
+                pat1,
+            ],
+            instruments: Vec::new(),
+            packed: true,
+        });
+        let module = parse(&bytes).expect("nonzero break loop terminates cleanly");
+        assert_eq!(
+            module
+                .timeline()
+                .iter()
+                .map(|r| (r.order, r.row))
+                .collect::<Vec<_>>(),
+            vec![(0, 0), (1, 2), (1, 3)]
+        );
     }
 }

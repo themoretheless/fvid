@@ -580,6 +580,9 @@ impl TrueSpeechDecoder {
     }
 }
 
+/// Maximum output samples reconstructed from a single packet (512 Ki samples = 2 MiB f32).
+const MAX_PACKET_PCM_SAMPLES: usize = 524_288;
+
 impl AudioDecode for TrueSpeechDecoder {
     /// A packet is whole blocks, and each of them is 240 samples, so the run comes back as
     /// one packet with the caller's timestamp. The reference ends a block run at the same
@@ -596,7 +599,16 @@ impl AudioDecode for TrueSpeechDecoder {
                 data.len()
             )));
         }
-        let mut out = Vec::with_capacity(data.len() / BLOCK_BYTES * SAMPLES_PER_BLOCK * 4);
+        let samples = (data.len() / BLOCK_BYTES)
+            .checked_mul(SAMPLES_PER_BLOCK)
+            .filter(|&n| n <= MAX_PACKET_PCM_SAMPLES)
+            .ok_or_else(|| invalid("TrueSpeech packet exceeds maximum decoded sample budget"))?;
+        let byte_len = samples
+            .checked_mul(4)
+            .ok_or_else(|| invalid("TrueSpeech packet output size overflow"))?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(byte_len)
+            .map_err(|_| invalid("TrueSpeech packet output allocation failed"))?;
         for block in data.chunks_exact(BLOCK_BYTES) {
             for sample in self.decode_block(block) {
                 out.extend_from_slice(&(f32::from(sample) / 32_768.0).to_le_bytes());

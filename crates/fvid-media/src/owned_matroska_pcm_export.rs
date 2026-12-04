@@ -58,7 +58,9 @@ pub(crate) fn supports_from_reader<R: Read + std::io::Seek>(
             Err(error) => return error.starts_with("controlled memory budget exceeded:"),
         };
     let target_ok = transform.channels.is_none_or(|target| {
-        target == i32::from(channels) || (channels <= 2 && (1..=8).contains(&target))
+        target == i32::from(channels)
+            || (channels <= 2 && (1..=8).contains(&target))
+            || (channels <= 8 && matches!(target, 1 | 2))
     });
     if !target_ok {
         return false;

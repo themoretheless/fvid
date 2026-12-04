@@ -64,6 +64,13 @@ impl Ring {
             .try_reserve_exact(bytes / size_of::<f32>())
             .map_err(|e| AudioError::PlaybackError(format!("audio buffer allocation: {e}")))?;
         buffer.resize(elements, 0.0);
+        // Preallocate stretch window scratch so normal rate != 1000 callbacks never allocate.
+        let window_cap = ((8192 / super::STRETCH_FADE + 4) * super::STRETCH_SEGMENT
+            + 4 * super::STRETCH_TOLERANCE)
+            .saturating_mul(channels)
+            .min(MAX_RING_BYTES / size_of::<f32>());
+        let mut window = Vec::new();
+        let _ = window.try_reserve(window_cap);
         Ok(Self {
             buffer,
             channels,
@@ -72,7 +79,7 @@ impl Ring {
             rendered_pos: AtomicU64::new(0),
             stretch: None,
             stretch_base: 0,
-            window: Vec::new(),
+            window,
             draining: false,
         })
     }
@@ -222,7 +229,7 @@ impl Ring {
         self.write_pos = 0;
         self.read_pos.store(0, Ordering::Release);
         self.rendered_pos.store(0, Ordering::Release);
-        self.buffer.fill(0.0);
+        // Reset indices in O(1) without memset over a multi-megabyte ring while holding the lock.
         // The next packet starts a fresh stream frame, and a stale stretch would
         // fade the last segment of the old position into it.
         self.stretch = None;
@@ -365,9 +372,24 @@ impl Shared {
         let _ = self.render(output);
     }
 
+    #[cfg(test)]
     fn render(&self, output: &mut [f32]) -> (usize, u64) {
+        self.render_inner(output, false)
+    }
+    fn render_realtime(&self, output: &mut [f32]) -> (usize, u64) {
+        self.render_inner(output, true)
+    }
+    fn render_inner(&self, output: &mut [f32], nonblocking: bool) -> (usize, u64) {
         let rate = self.rate.load(Ordering::Relaxed);
-        let mut ring = self.ring.lock().unwrap();
+        let mut ring = if nonblocking {
+            let Ok(guard) = self.ring.try_lock() else {
+                output.fill(0.0);
+                return (0, self.output_epoch.load(Ordering::Acquire));
+            };
+            guard
+        } else {
+            self.ring.lock().unwrap_or_else(|p| p.into_inner())
+        };
         let epoch = self.output_epoch.load(Ordering::Acquire);
         let channels = ring.channels;
         let produced = if rate == 1_000 && ring.stretch.is_none() {
@@ -381,12 +403,38 @@ impl Shared {
         apply_volume_frame(output, self.volume.load(Ordering::Relaxed));
         (produced, epoch)
     }
+    #[cfg(test)]
     fn fill_timed(&self, output: &mut [f32], sample_rate: u32, latency: Duration) {
         let _callback = self.callback_guard();
         let (produced, epoch) = self.render(output);
         self.record_tail(produced, sample_rate, latency, epoch);
     }
+    fn fill_timed_realtime(&self, output: &mut [f32], sample_rate: u32, latency: Duration) {
+        let _callback = self.callback_guard();
+        let (produced, epoch) = self.render_realtime(output);
+        self.record_tail_realtime(produced, sample_rate, latency, epoch);
+    }
+    #[cfg(test)]
     fn record_tail(&self, frames: usize, sample_rate: u32, latency: Duration, epoch: u64) {
+        self.record_tail_inner(frames, sample_rate, latency, epoch, false);
+    }
+    fn record_tail_realtime(
+        &self,
+        frames: usize,
+        sample_rate: u32,
+        latency: Duration,
+        epoch: u64,
+    ) {
+        self.record_tail_inner(frames, sample_rate, latency, epoch, true);
+    }
+    fn record_tail_inner(
+        &self,
+        frames: usize,
+        sample_rate: u32,
+        latency: Duration,
+        epoch: u64,
+        nonblocking: bool,
+    ) {
         if frames == 0 || sample_rate == 0 {
             return;
         }
@@ -399,7 +447,14 @@ impl Shared {
         } else {
             duration
         };
-        let mut tail = self.output_tail.lock().unwrap();
+        let mut tail = if nonblocking {
+            let Ok(guard) = self.output_tail.try_lock() else {
+                return;
+            };
+            guard
+        } else {
+            self.output_tail.lock().unwrap_or_else(|p| p.into_inner())
+        };
         if epoch != self.output_epoch.load(Ordering::Acquire) {
             return;
         }
@@ -557,40 +612,64 @@ impl CpalBackend {
             SampleFormat::F32 => device.build_output_stream(
                 &config,
                 move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                    shared.fill_timed(data, sample_rate, callback_latency(info));
+                    shared.fill_timed_realtime(data, sample_rate, callback_latency(info));
                 },
                 err_fn,
                 None,
             ),
             SampleFormat::I16 => {
-                let mut f32_buf = Vec::<f32>::with_capacity(4096);
+                let mut f32_buf = vec![0.0f32; 8192];
                 device.build_output_stream(
                     &config,
                     move |data: &mut [i16], info: &cpal::OutputCallbackInfo| {
                         let _callback = shared.callback_guard();
-                        f32_buf.resize(data.len(), 0.0);
-                        let (produced, epoch) = shared.render(&mut f32_buf);
-                        for (dst, &s) in data.iter_mut().zip(f32_buf.iter()) {
-                            *dst = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                        let latency = callback_latency(info);
+                        let mut total_produced = 0usize;
+                        let mut last_epoch = 0u64;
+                        for dst_chunk in data.chunks_mut(f32_buf.len()) {
+                            let scratch = &mut f32_buf[..dst_chunk.len()];
+                            let (produced, epoch) = shared.render_realtime(scratch);
+                            for (dst, &s) in dst_chunk.iter_mut().zip(scratch.iter()) {
+                                *dst = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                            }
+                            total_produced += produced;
+                            last_epoch = epoch;
                         }
-                        shared.record_tail(produced, sample_rate, callback_latency(info), epoch);
+                        shared.record_tail_realtime(
+                            total_produced,
+                            sample_rate,
+                            latency,
+                            last_epoch,
+                        );
                     },
                     err_fn,
                     None,
                 )
             }
             SampleFormat::I32 => {
-                let mut f32_buf = Vec::<f32>::with_capacity(4096);
+                let mut f32_buf = vec![0.0f32; 8192];
                 device.build_output_stream(
                     &config,
                     move |data: &mut [i32], info: &cpal::OutputCallbackInfo| {
                         let _callback = shared.callback_guard();
-                        f32_buf.resize(data.len(), 0.0);
-                        let (produced, epoch) = shared.render(&mut f32_buf);
-                        for (dst, &s) in data.iter_mut().zip(f32_buf.iter()) {
-                            *dst = (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32;
+                        let latency = callback_latency(info);
+                        let mut total_produced = 0usize;
+                        let mut last_epoch = 0u64;
+                        for dst_chunk in data.chunks_mut(f32_buf.len()) {
+                            let scratch = &mut f32_buf[..dst_chunk.len()];
+                            let (produced, epoch) = shared.render_realtime(scratch);
+                            for (dst, &s) in dst_chunk.iter_mut().zip(scratch.iter()) {
+                                *dst = (s.clamp(-1.0, 1.0) * i32::MAX as f32) as i32;
+                            }
+                            total_produced += produced;
+                            last_epoch = epoch;
                         }
-                        shared.record_tail(produced, sample_rate, callback_latency(info), epoch);
+                        shared.record_tail_realtime(
+                            total_produced,
+                            sample_rate,
+                            latency,
+                            last_epoch,
+                        );
                     },
                     err_fn,
                     None,
@@ -616,10 +695,11 @@ impl Drop for CpalBackend {
 
 impl AudioBackend for CpalBackend {
     fn start(&mut self, spec: AudioSpec) -> Result<(), AudioError> {
-        self.stereo_router=None;
+        self.stereo_router = None;
+        let fresh = Ring::try_new(spec.channels as usize)?;
         {
-            let mut ring = self.shared.ring.lock().unwrap();
-            *ring = Ring::try_new(spec.channels as usize)?;
+            let mut ring = self.shared.ring.lock().unwrap_or_else(|p| p.into_inner());
+            *ring = fresh;
             self.shared.reset_output(true);
         }
         // Built but left stopped: the device starts clocking at `resume`, so
@@ -686,7 +766,70 @@ impl AudioBackend for CpalBackend {
             + denominator / 2) / denominator;
         let base_frame = u128::from(self.base.as_secs()) * rate
             + (u128::from(self.base.subsec_nanos()) * rate + 500_000_000) / 1_000_000_000;
-        let mut ring = self.shared.ring.lock().unwrap();
+        // Grow buffer outside the hot lock when additional frames exceed current capacity.
+        let current_cap = {
+            let ring = self.shared.ring.lock().unwrap_or_else(|p| p.into_inner());
+            let queued_end = base_frame + u128::from(ring.write_pos);
+            let gap = usize::try_from(packet_frame.saturating_sub(queued_end)).map_err(|_| {
+                AudioError::PlaybackError("audio timestamp gap exceeds output limit".into())
+            })?;
+            let skipped = queued_end
+                .saturating_sub(packet_frame)
+                .min((samples.len() / ring.channels) as u128) as usize;
+            let frames = samples.len() / ring.channels - skipped;
+            let added = gap.checked_add(frames).ok_or_else(|| {
+                AudioError::PlaybackError("audio timestamp gap exceeds output limit".into())
+            })?;
+            let needed = ring.readable().checked_add(added).ok_or_else(|| {
+                AudioError::PlaybackError("audio buffer size overflow".into())
+            })?;
+            let max_frames = MAX_RING_BYTES / (ring.channels * size_of::<f32>());
+            if needed > max_frames {
+                return Err(AudioError::PlaybackError(
+                    "audio output queue exceeds 32 MiB memory limit".into(),
+                ));
+            }
+            (ring.capacity_frames(), needed, ring.channels, max_frames)
+        };
+        let preallocated = if current_cap.1 > current_cap.0 {
+            let capacity = current_cap
+                .1
+                .checked_next_power_of_two()
+                .unwrap_or(current_cap.3)
+                .min(current_cap.3);
+            let elements = capacity * current_cap.2;
+            let mut grown = Vec::new();
+            grown.try_reserve_exact(elements).map_err(|e| {
+                AudioError::PlaybackError(format!("audio buffer allocation: {e}"))
+            })?;
+            grown.resize(elements, 0.0);
+            Some((capacity, grown))
+        } else {
+            None
+        };
+        let mut ring = self.shared.ring.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((capacity, mut grown)) = preallocated
+            && capacity > ring.capacity_frames()
+        {
+            let old_capacity = ring.capacity_frames();
+            let queued = ring.readable();
+            let read = ring.read_pos.load(Ordering::Acquire);
+            let mut offset = 0;
+            while offset < queued {
+                let frame = read.wrapping_add(offset as u64);
+                let old = (frame % old_capacity as u64) as usize;
+                let new = (frame % capacity as u64) as usize;
+                let frames = (queued - offset)
+                    .min(old_capacity - old)
+                    .min(capacity - new);
+                let elements = frames * ring.channels;
+                let old = old * ring.channels;
+                let new = new * ring.channels;
+                grown[new..new + elements].copy_from_slice(&ring.buffer[old..old + elements]);
+                offset += frames;
+            }
+            ring.buffer = grown;
+        }
         let queued_end = base_frame + u128::from(ring.write_pos);
         let gap = usize::try_from(packet_frame.saturating_sub(queued_end))
             .map_err(|_| AudioError::PlaybackError("audio timestamp gap exceeds output limit".into()))?;

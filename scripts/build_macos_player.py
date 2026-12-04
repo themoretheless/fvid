@@ -13,11 +13,19 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def package_version():
+    with (ROOT / "Cargo.toml").open("rb") as stream:
+        return tomllib.load(stream)["package"]["version"]
+
+
 def build(profile):
+    env = os.environ.copy()
+    env.setdefault("MACOSX_DEPLOYMENT_TARGET", "12.3")
     command = [
         "cargo", "build", "--locked", "--offline", "--no-default-features",
         "--features", "player", "--bin", "fvid-player",
@@ -27,7 +35,7 @@ def build(profile):
         command.append("--release")
     print(f"Building native player ({profile})…", flush=True)
     artifact = None
-    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True) as process:
+    with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as process:
         for line in process.stdout:
             event = json.loads(line)
             if (event.get("reason") == "compiler-artifact"
@@ -76,8 +84,9 @@ def bundle(binary, output, profile, command):
             "CFBundleDisplayName": "FVid",
             "CFBundleExecutable": "FVid",
             "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "0.1.0",
+            "CFBundleShortVersionString": package_version(),
             "CFBundleVersion": "1",
+            "LSMinimumSystemVersion": "12.3",
             "NSHighResolutionCapable": True,
         }
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -94,6 +103,7 @@ def bundle(binary, output, profile, command):
         }
         (resources / "build.json").write_text(json.dumps(provenance, indent=2) + "\n")
         subprocess.run(["plutil", "-lint", str(contents / "Info.plist")], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", str(output)], check=True)
     except BaseException:
         # Only the newly reserved bundle belongs to this invocation.
         shutil.rmtree(output)

@@ -124,8 +124,9 @@ final class CameraSession {
     private func stopOnQueue() throws {
         timer?.cancel(); timer = nil
         fvid_camera_clock_close(clock); clock = nil
-        try producer?.stop()
+        let activeProducer = producer
         producer = nil; source = nil; builder = nil
+        try activeProducer?.stop()
     }
     private func tick() {
         guard let source, let producer, let builder, let clock, producer.canEnqueue else { return }

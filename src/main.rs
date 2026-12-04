@@ -257,7 +257,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mut writer = BufWriter::with_capacity(IO_BUF, file);
         let stats = process_selected(input, &mut writer, &transforms, memory, options)?;
         writer.flush()?;
-        // Prefer hard link; rename when hard links are unavailable (see publish).
+        drop(writer);
+        // Prefer hard link; atomic no-replace rename when hard links are unavailable.
         fvid::publish::publish_file(&temp.0, output)?;
         stats
     };

@@ -415,8 +415,16 @@ fn copy_waves_with_first_file(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    struct Temporary(std::path::PathBuf);
+    impl Drop for Temporary {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut temporary = None;
-    for attempt in 0..100 {
+    for _ in 0..100 {
+        let attempt = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = directory.join(format!(
             ".fvid-wave-remux-{}-{attempt}.tmp",
             std::process::id()
@@ -427,7 +435,7 @@ fn copy_waves_with_first_file(
             .open(&path)
         {
             Ok(file) => {
-                temporary = Some((path, file));
+                temporary = Some((Temporary(path), file));
                 break;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -435,72 +443,69 @@ fn copy_waves_with_first_file(
         }
     }
     let (temporary, mut output) = temporary.ok_or("cannot reserve WAVE output")?;
-    let write = (|| -> Result<()> {
+    check()?;
+    output
+        .write_all(b"RIFF")
+        .and_then(|_| output.write_all(&riff.to_le_bytes()))
+        .and_then(|_| output.write_all(b"WAVE"))
+        .and_then(|_| output.write_all(&fmt))
+        .map_err(|e| e.to_string())?;
+    if fact {
+        output
+            .write_all(b"fact\x04\x00\x00\x00")
+            .and_then(|_| output.write_all(&(size / u32::from(info.block)).to_le_bytes()))
+            .map_err(|e| e.to_string())?;
+    }
+    output
+        .write_all(b"data")
+        .and_then(|_| output.write_all(&size.to_le_bytes()))
+        .map_err(|e| e.to_string())?;
+    let mut buffer = crate::owned_frame::buffer(capacity)?;
+    emit(event);
+    for (index, (path, info, first, bytes)) in segments.iter().enumerate() {
         check()?;
-        output
-            .write_all(b"RIFF")
-            .and_then(|_| output.write_all(&riff.to_le_bytes()))
-            .and_then(|_| output.write_all(b"WAVE"))
-            .and_then(|_| output.write_all(&fmt))
-            .map_err(|e| e.to_string())?;
-        if fact {
-            output
-                .write_all(b"fact\x04\x00\x00\x00")
-                .and_then(|_| output.write_all(&(size / u32::from(info.block)).to_le_bytes()))
-                .map_err(|e| e.to_string())?;
+        if *bytes == 0 {
+            continue;
         }
-        output
-            .write_all(b"data")
-            .and_then(|_| output.write_all(&size.to_le_bytes()))
+        let mut next;
+        let input = if index == 0 {
+            &mut input
+        } else {
+            next = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            &mut next
+        };
+        input
+            .seek(SeekFrom::Start(
+                info.data_offset + first * u64::from(info.block),
+            ))
             .map_err(|e| e.to_string())?;
-        let mut buffer = crate::owned_frame::buffer(capacity)?;
-        emit(event);
-        for (index, (path, info, first, bytes)) in segments.iter().enumerate() {
+        let mut remaining = *bytes as usize;
+        while remaining > 0 {
             check()?;
-            if *bytes == 0 {
-                continue;
-            }
-            let mut next;
-            let input = if index == 0 {
-                &mut input
-            } else {
-                next = std::fs::File::open(path).map_err(|e| e.to_string())?;
-                &mut next
-            };
+            let count = remaining.min(capacity);
             input
-                .seek(SeekFrom::Start(
-                    info.data_offset + first * u64::from(info.block),
-                ))
+                .read_exact(&mut buffer[..count])
+                .and_then(|_| output.write_all(&buffer[..count]))
                 .map_err(|e| e.to_string())?;
-            let mut remaining = *bytes as usize;
-            while remaining > 0 {
-                check()?;
-                let count = remaining.min(capacity);
-                input
-                    .read_exact(&mut buffer[..count])
-                    .and_then(|_| output.write_all(&buffer[..count]))
-                    .map_err(|e| e.to_string())?;
-                remaining -= count;
-                event.packets += 1;
-                event.payload_bytes += count as u64;
-                emit(event);
-                check()?;
-            }
+            remaining -= count;
+            event.packets += 1;
+            event.payload_bytes += count as u64;
+            emit(event);
+            check()?;
         }
-        if size % 2 != 0 {
-            output.write_all(&[0]).map_err(|e| e.to_string())?;
-        }
-        output
-            .write_all(&metadata)
-            .and_then(|_| output.flush())
-            .map_err(|e| e.to_string())?;
-        check()?;
-        std::fs::hard_link(&temporary, destination).map_err(|e| format!("publish WAVE: {e}"))?;
-        Ok(())
-    })();
+    }
+    if size % 2 != 0 {
+        output.write_all(&[0]).map_err(|e| e.to_string())?;
+    }
+    output
+        .write_all(&metadata)
+        .and_then(|_| output.flush())
+        .and_then(|_| output.sync_all())
+        .map_err(|e| e.to_string())?;
     drop(output);
-    let _ = std::fs::remove_file(&temporary);
-    write?;
+    check()?;
+    std::fs::hard_link(&temporary.0, destination).map_err(|e| format!("publish WAVE: {e}"))?;
+    drop(temporary);
     emit(ProgressEvent {
         done: true,
         ..event

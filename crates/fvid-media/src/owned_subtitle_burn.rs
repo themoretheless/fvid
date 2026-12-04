@@ -128,16 +128,13 @@ fn prepare(
         {
             return Err("subtitle burn frame exceeds controlled memory budget".into());
         }
-        (
-            y4m::Header::parse(
-                format!(
-                    "YUV4MPEG2 W{} H{} F25:1 Ip C420\n",
-                    width, height
-                )
-                .as_bytes(),
-            )?,
-            base_working,
-        )
+        let header = y4m::Header::parse(
+            format!("YUV4MPEG2 W{} H{} F25:1 Ip C420\n", width, height).as_bytes(),
+        )?;
+        if header.frame_len()? > options.max_packet_bytes {
+            return Err("Y4M frame byte length exceeds packet byte limit".into());
+        }
+        (header, base_working)
     };
     let subs_len = std::fs::metadata(subs).map_err(|e| e.to_string())?.len();
     if subs_len > 1 << 20 {
@@ -265,9 +262,18 @@ pub fn plan_burn_subtitles(
     policy(options)?;
     let (header, cues, bridge, cues_and_meta_bytes, y4m_reader) = prepare(source, subs, options)?;
     let font_size = (header.height as f32 / 18.0).clamp(12.0, 64.0);
-    // Qualify font coverage in the same renderer that execution uses.
+    // Qualify font coverage in the same bundled font that execution uses, without
+    // allocating a frame-sized alpha mask for every cue during planning.
     for cue in &cues {
-        crate::owned_text_raster::rasterize(&cue.text, header.width, header.height, font_size)?;
+        if options
+            .cancel
+            .as_ref()
+            .is_some_and(fvid_control::CancelFlag::is_cancelled)
+        {
+            return Err("media operation cancelled".into());
+        }
+        crate::owned_budget::check_rss_budget(options)?;
+        crate::owned_text_raster::validate_glyphs(&cue.text)?;
     }
     if let Some(mut reader) = y4m_reader {
         let encode_packets =
@@ -459,7 +465,6 @@ pub fn plan_burn_subtitles(
             Some(&mut inspect),
             Some(&stage),
         )?;
-        drop(inspect);
         result.ok_or("unsupported owned FFV1 export capability")?;
         if selected_frames == 0 {
             return Err("Matroska has no selected frames".into());
@@ -565,6 +570,14 @@ pub fn burn_subtitles(
             |frame: &mut crate::owned_frame::GeometryFrame, depth, pts, full_range| -> Result<()> {
                 let text = active_text(&cues, pts);
                 if !text.is_empty() {
+                    let runtime_mask_bytes = frame.width.saturating_mul(frame.height);
+                    if options.max_controlled_bytes.is_some_and(|limit| {
+                        cues_only_bytes.saturating_add(runtime_mask_bytes) > limit
+                    }) {
+                        return Err(
+                            "subtitle burn frame exceeds controlled memory budget".into(),
+                        );
+                    }
                     let mask = crate::owned_text_raster::rasterize(
                         &text,
                         frame.width,

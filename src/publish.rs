@@ -18,16 +18,23 @@ pub fn publish_file(temporary: &Path, destination: &Path) -> io::Result<()> {
             Ok(())
         }
         // The destination appeared after the caller's no-clobber check (a
-        // concurrent job or another process). `rename` would replace it.
+        // concurrent job or another process). Never replace it.
         Err(hard_link_err) if hard_link_err.kind() == io::ErrorKind::AlreadyExists => {
             Err(hard_link_err)
         }
-        Err(hard_link_err) => fs::rename(temporary, destination).map_err(|rename_err| {
-            io::Error::new(
-                rename_err.kind(),
-                format!("publish failed (hard_link: {hard_link_err}; rename: {rename_err})"),
-            )
-        }),
+        Err(hard_link_err) => {
+            fvid_platform::rename_noreplace(temporary, destination).map_err(|rename_err| {
+                let kind = if rename_err.kind() == io::ErrorKind::AlreadyExists {
+                    io::ErrorKind::AlreadyExists
+                } else {
+                    rename_err.kind()
+                };
+                io::Error::new(
+                    kind,
+                    format!("publish failed (hard_link: {hard_link_err}; rename: {rename_err})"),
+                )
+            })
+        }
     }
 }
 

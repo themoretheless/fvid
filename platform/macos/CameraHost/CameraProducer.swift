@@ -53,16 +53,25 @@ final class CameraProducer {
         try Self.check(CMIODeviceStartStream(device, stream))
         running = true; lastTimestamp = nil
     }
-    func stop() throws {
-        guard running else { return }
-        try Self.check(CMIODeviceStopStream(device, stream))
-        running = false; lastTimestamp = nil
-        // Once stopped, the producer owns any entries that CMIO did not consume.
+    private func drainBuffers() {
         while let pointer = CMSimpleQueueDequeue(buffers) {
             Unmanaged<CMSampleBuffer>.fromOpaque(pointer).release()
         }
     }
-    deinit { try? stop() }
+    func stop() throws {
+        guard running else { return }
+        running = false; lastTimestamp = nil
+        // Once stopped, the producer owns any entries that CMIO did not consume.
+        defer { drainBuffers() }
+        try Self.check(CMIODeviceStopStream(device, stream))
+    }
+    deinit {
+        if running {
+            running = false
+            _ = CMIODeviceStopStream(device, stream)
+        }
+        drainBuffers()
+    }
     /// Returns false for backpressure. Success transfers one retained sample to CMIO.
     func enqueue(_ sample: CMSampleBuffer) throws -> Bool {
         guard running else { throw ProducerError.notRunning }

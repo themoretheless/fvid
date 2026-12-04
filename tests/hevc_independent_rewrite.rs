@@ -199,7 +199,7 @@ fn rewritten_independent_movies_play_and_seek_through_public_adapters() {
                         .unwrap();
                     let p = raw_pixels(f);
                     assert!(p == oracle[..p.len()], "{name}.{ext}");
-                    assert_eq!(reader.hdr().light.max_cll, light(c, frame));
+                    assert_eq!(reader.hdr().light.max_cll, light(c, frame), "{name}.{ext} frame={frame}");
                     assert_eq!(reader.video_codec(), "H.265");
                 }
                 assert!(reader.read_frame_raw().unwrap().is_none());

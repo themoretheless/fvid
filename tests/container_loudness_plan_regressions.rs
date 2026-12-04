@@ -48,9 +48,8 @@ fn matroska_opus_and_flac_and_pcm_layout_masks_govern_plan_and_export_admission(
     let options = CopyOptions::default();
 
     // 1. 4-channel family 255 discrete Opus has wave_channel_mask() == 0:
-    //    - loudness is refused by plan_loudness()/measure_loudness()
-    //    - rematrixing to stereo is refused by plan_decode_audio()/decode_audio_transformed()
-    //    - identity 4-channel decode is accepted
+    //    - BS.1770 loudness is refused by plan_loudness()/measure_loudness() (speaker roles required)
+    //    - role-free stereo fold (1/N average) and identity 4-channel decode are accepted
     let opus_discrete = dir.join("opus-discrete-family255-4ch.mka");
     assert!(fvid_media::plan_loudness(&opus_discrete, &options).is_err());
     assert!(fvid_media::measure_loudness(&opus_discrete, &options).is_err());
@@ -59,10 +58,13 @@ fn matroska_opus_and_flac_and_pcm_layout_masks_govern_plan_and_export_admission(
         channels: Some(2),
         ..Default::default()
     };
-    assert!(fvid_media::plan_decode_audio(&opus_discrete, &to_stereo, &options).is_err());
+    assert!(fvid_media::plan_decode_audio(&opus_discrete, &to_stereo, &options).is_ok());
     let dummy_wav = std::env::temp_dir().join(format!("fvid-batch200-opus-disc-{}.wav", std::process::id()));
     let _ = std::fs::remove_file(&dummy_wav);
-    assert!(fvid_media::decode_audio_transformed(&opus_discrete, &dummy_wav, to_stereo, &options).is_err());
+    let opus_disc_stats = fvid_media::decode_audio_transformed(&opus_discrete, &dummy_wav, to_stereo, &options)
+        .expect("4ch discrete Opus to stereo fold should succeed");
+    assert_eq!(opus_disc_stats.channels, 2);
+    let _ = std::fs::remove_file(&dummy_wav);
 
     // Identity 4ch plan on discrete Opus succeeds:
     assert!(fvid_media::plan_decode_audio(
@@ -81,17 +83,23 @@ fn matroska_opus_and_flac_and_pcm_layout_masks_govern_plan_and_export_admission(
         .expect("4ch family-1 Opus to stereo decode should succeed");
     let _ = std::fs::remove_file(&dummy_wav);
 
-    // 3. Matroska FLAC with WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x0 refuses rematrixing in plan and export
+    // 3. Matroska FLAC with WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x0 folds all discrete channels to stereo
     let flac_unassigned = dir.join("flac-unassigned-mask.mka");
-    assert!(fvid_media::plan_decode_audio(&flac_unassigned, &to_stereo, &options).is_err());
-    assert!(fvid_media::decode_audio_transformed(&flac_unassigned, &dummy_wav, to_stereo, &options).is_err());
+    assert!(fvid_media::plan_decode_audio(&flac_unassigned, &to_stereo, &options).is_ok());
+    let flac_disc_stats = fvid_media::decode_audio_transformed(&flac_unassigned, &dummy_wav, to_stereo, &options)
+        .expect("4ch unassigned-mask FLAC to stereo fold should succeed");
+    assert_eq!(flac_disc_stats.channels, 2);
+    let _ = std::fs::remove_file(&dummy_wav);
 
     // 4. Matroska 4-channel PCM has no channel mask element in Matroska (mask == 0 for >2 channels):
-    //    - refuses loudness and refuses rematrixing in owned plan and export
+    //    - refuses BS.1770 loudness, accepts role-free stereo fold in owned plan and export
     let pcm_discrete = dir.join("pcm-discrete-4ch.mka");
     assert!(fvid_media::plan_loudness(&pcm_discrete, &options).is_err());
-    assert!(fvid_media::plan_decode_audio(&pcm_discrete, &to_stereo, &options).is_err());
-    assert!(fvid_media::decode_audio_transformed(&pcm_discrete, &dummy_wav, to_stereo, &options).is_err());
+    assert!(fvid_media::plan_decode_audio(&pcm_discrete, &to_stereo, &options).is_ok());
+    let pcm_disc_stats = fvid_media::decode_audio_transformed(&pcm_discrete, &dummy_wav, to_stereo, &options)
+        .expect("4ch discrete Matroska PCM to stereo fold should succeed");
+    assert_eq!(pcm_disc_stats.channels, 2);
+    let _ = std::fs::remove_file(&dummy_wav);
 }
 
 #[test]

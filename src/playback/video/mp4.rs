@@ -1327,8 +1327,12 @@ impl<R: Read + Seek> SingleLayerMp4VideoReader<R> {
                     },
                     sample_index: output_index,
                 };
+                let frame_hdr = match &self.decoder {
+                    Decoder::Hevc(d) if !self.hardware_accelerated() => d.hdr(),
+                    _ => self.decoder_hdr(),
+                };
                 let metadata = DecoderMetadata {
-                    hdr: self.decoder_hdr(),
+                    hdr: frame_hdr,
                     colour: Some(self.decoder_colour()?),
                     signal: self.decoder_signal(),
                 };

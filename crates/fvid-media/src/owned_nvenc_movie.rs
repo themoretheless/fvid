@@ -393,22 +393,32 @@ impl<R: Read + Seek> MovieEncoder<R> {
     }
     pub fn close(&mut self) -> Result<(), String> {
         self.failed = true;
-        self.copy.synchronize()?;
-        self.encoder.close()?;
-        self.renderer.close()
+        let sync_res = self.copy.synchronize();
+        let enc_res = self.encoder.close();
+        let ren_res = self.renderer.close();
+        sync_res.and(enc_res).and(ren_res)
     }
 }
 impl<R: Read + Seek> Drop for MovieEncoder<R> {
     fn drop(&mut self) {
-        // Keep registered allocations alive if driver cleanup cannot finish.
-        if self.close().is_err() {
-            return;
+        let _ = self.copy.synchronize();
+        let encoder_closed = self.encoder.close().is_ok();
+        let renderer_closed = self.renderer.close().is_ok();
+        // Always release independent stream/renderer resources when safe; keep
+        // registered buffers and encoder handle alive only if encoder close failed.
+        if renderer_closed {
+            unsafe {
+                ManuallyDrop::drop(&mut self.renderer);
+            }
         }
         unsafe {
-            ManuallyDrop::drop(&mut self.encoder);
             ManuallyDrop::drop(&mut self.copy);
-            ManuallyDrop::drop(&mut self.buffers);
-            ManuallyDrop::drop(&mut self.renderer);
+        }
+        if encoder_closed {
+            unsafe {
+                ManuallyDrop::drop(&mut self.encoder);
+                ManuallyDrop::drop(&mut self.buffers);
+            }
         }
     }
 }

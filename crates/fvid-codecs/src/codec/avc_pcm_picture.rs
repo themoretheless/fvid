@@ -45,7 +45,7 @@ pub(super) fn decode(headers:&[&SliceHeader],sps:&Sps,pps:&Pps,budget:usize)->Re
                 let left=seen%mw!=0 && seen>start;
                 let top=seen>=mw && seen-mw>=start;
                 if !reader.decision(3+usize::from(left)+usize::from(top))? || !reader.terminate()? {
-                    drop(picture);drop(reader);
+                    drop(picture);
                     return super::intra444::decode(&ordered,sps,pps,budget);
                 }
                 let (y,[cb,cr])=reader.pcm_raw::<256>(sps.bit_depth_luma,sps.bit_depth_chroma,true)?;

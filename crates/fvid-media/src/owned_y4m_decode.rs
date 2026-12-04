@@ -1618,6 +1618,7 @@ fn transformed_pixel_aspect(header:&Header,transform:&DecodeTransform,w:usize,h:
  let crop=transform.crop.unwrap_or(fvid_media_info::CropRect{x:0,y:0,width:header.width,height:header.height});
  let (mut cw,mut ch)=(u32::try_from(crop.width).map_err(|_|"drawing crop width overflow")?,u32::try_from(crop.height).map_err(|_|"drawing crop height overflow")?);
  if transform.transpose.is_some(){sar=sar.recip();std::mem::swap(&mut cw,&mut ch);}
- if let Some(angle)=transform.rotate{(cw,ch)=angle.size(cw,ch);}if let Some(pad)=transform.pad{(cw,ch)=(pad.width,pad.height);}
+ if let Some(angle) = transform.rotate { (cw, ch) = angle.size(cw, ch); }
+ if let Some(pad) = transform.pad { (cw, ch) = (pad.width, pad.height); }
  if transform.scale.is_some(){sar*=cw as f64*h as f64/(ch as f64*w as f64);}Ok(sar)
 }

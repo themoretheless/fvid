@@ -10,6 +10,16 @@ use rmcp::{
 };
 use std::{net::SocketAddr, sync::Arc};
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = (a.len() ^ b.len()) as u8;
+    for i in 0..a.len().max(b.len()) {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        diff |= x ^ y;
+    }
+    diff == 0 && a.len() == b.len()
+}
+
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     const HELP: &str = "fvid mcp --root DIRECTORY [--stdio | --http 127.0.0.1:PORT] [--jobs 1..32]\nHTTP requires FVID_MCP_TOKEN (at least 16 characters). No uploads or public listener; paths are server-local.";
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -88,12 +98,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         move |request: axum::extract::Request, next: axum::middleware::Next| {
                             let expected = expected.clone();
                             async move {
-                                if request
+                                let authorized = request
                                     .headers()
                                     .get(axum::http::header::AUTHORIZATION)
                                     .and_then(|v| v.to_str().ok())
-                                    != Some(expected.as_str())
-                                {
+                                    .is_some_and(|got| {
+                                        constant_time_eq(got.as_bytes(), expected.as_bytes())
+                                    });
+                                if !authorized {
                                     return axum::http::StatusCode::UNAUTHORIZED.into_response();
                                 }
                                 next.run(request).await

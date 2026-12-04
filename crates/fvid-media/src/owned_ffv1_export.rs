@@ -560,7 +560,6 @@ pub(crate) fn export_processed(
                 Some(options),
             )
             .map_err(mkv::Error::from)?;
-            drop(visitor);
             let (stats, consumed) = result.ok_or_else(|| {
                 mkv::Error::from("unsupported owned FFV1 export capability")
             })?;

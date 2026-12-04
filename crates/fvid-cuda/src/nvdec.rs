@@ -482,11 +482,19 @@ impl NvdecSession {
         }
         self.device.handles()?;
         self.device.synchronize()?;
+        let mut unmap_err = None;
         for (_, pointer, _) in &mut self.mapped {
-            release_mapping(pointer, |pointer| {
+            if let Err(err) = release_mapping(pointer, |pointer| {
                 // SAFETY: Tracked live mapping; unmap precedes decoder destruction.
                 unsafe { (self.unmap)(self.decoder, pointer) }
-            })?;
+            }) && unmap_err.is_none()
+            {
+                unmap_err = Some(err);
+            }
+        }
+        self.mapped.retain(|(_, pointer, _)| *pointer != 0);
+        if let Some(err) = unmap_err {
+            return Err(err);
         }
         release_decoder(&mut self.decoder, |handle| {
             // SAFETY: Live decoder, bound context and retained driver library.

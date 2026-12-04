@@ -192,7 +192,10 @@ fn ogg_chained_vorbis_and_joint_speaker_mask_admission_and_dangling_symlinks() {
         assert_eq!(stereo_stats.channels, 2);
     }
 
-    for (path, expected_ch) in [(&vorbis_9ch_0x73f, 9), (&joint_9ch_0x73f, 4)] {
+    for (path, expected_ch, supports_stereo_fold) in [
+        (&vorbis_9ch_0x73f, 9, false),
+        (&joint_9ch_0x73f, 4, true),
+    ] {
         // Identity export and plan are supported.
         let id_out = dir.0.join(format!(
             "id-{}.wav",
@@ -204,29 +207,46 @@ fn ogg_chained_vorbis_and_joint_speaker_mask_admission_and_dangling_symlinks() {
             .expect("identity chained Ogg export must succeed");
         assert_eq!(id_stats.channels, expected_ch);
 
-        // Downmix to stereo must be rejected by both plan_decode_audio() and decode_audio_transformed()
-        // because discrete multichannel (mask 0 / 9ch) has no speaker layout for stereo rematrix.
+        // 9-channel discrete (>8ch) is rejected by both plan_decode_audio() and
+        // decode_audio_transformed(); <=8ch discrete (mask 0) folds via role-free averaging.
         let stereo_transform = AudioDecodeTransform {
             channels: Some(2),
             ..Default::default()
         };
-        let plan_err = plan_decode_audio(path, &stereo_transform, &CopyOptions::default())
-            .expect_err("plan_decode_audio must reject stereo downmix for discrete multichannel Ogg");
-        assert!(
-            plan_err.contains("channel conversion") || plan_err.contains("speaker layout"),
-            "unexpected plan error: {plan_err}"
-        );
         let stereo_out = dir.0.join(format!(
             "stereo-{}.wav",
             path.file_stem().unwrap().to_str().unwrap()
         ));
-        let export_err =
-            decode_audio_transformed(path, &stereo_out, stereo_transform, &CopyOptions::default())
-                .expect_err("decode_audio_transformed must reject stereo downmix for discrete multichannel Ogg");
-        assert!(
-            export_err.contains("channel conversion") || export_err.contains("speaker layout"),
-            "unexpected export error: {export_err}"
-        );
+        if supports_stereo_fold {
+            plan_decode_audio(path, &stereo_transform, &CopyOptions::default())
+                .expect("4ch discrete Ogg joint stereo fold plan must succeed");
+            let stereo_stats = decode_audio_transformed(
+                path,
+                &stereo_out,
+                stereo_transform,
+                &CopyOptions::default(),
+            )
+            .expect("4ch discrete Ogg joint stereo fold export must succeed");
+            assert_eq!(stereo_stats.channels, 2);
+        } else {
+            let plan_err = plan_decode_audio(path, &stereo_transform, &CopyOptions::default())
+                .expect_err("plan_decode_audio must reject >8ch Ogg stereo downmix");
+            assert!(
+                plan_err.contains("channel conversion") || plan_err.contains("speaker layout"),
+                "unexpected plan error: {plan_err}"
+            );
+            let export_err = decode_audio_transformed(
+                path,
+                &stereo_out,
+                stereo_transform,
+                &CopyOptions::default(),
+            )
+            .expect_err("decode_audio_transformed must reject >8ch Ogg stereo downmix");
+            assert!(
+                export_err.contains("channel conversion") || export_err.contains("speaker layout"),
+                "unexpected export error: {export_err}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -284,9 +304,13 @@ fn raw_flac_and_mp3_export_supports_preserve_budget_policy_and_rematrix_admissio
         .expect("4ch FLAC with standard quad mask 0x33 must downmix to stereo");
     assert_eq!(quad_stats.channels, 2);
 
-    let flac_err = decode_audio_transformed(&flac_unassigned, &out, downmix, &CopyOptions::default())
-        .expect_err("4ch FLAC with mask 0x0 must fail stereo downmix");
-    assert!(flac_err.contains("speaker layout"));
+    let flac_disc_out = dir.0.join("flac-unassigned-downmix.wav");
+    plan_decode_audio(&flac_unassigned, &downmix, &CopyOptions::default())
+        .expect("4ch FLAC with mask 0x0 must plan role-free stereo downmix");
+    let flac_disc_stats =
+        decode_audio_transformed(&flac_unassigned, &flac_disc_out, downmix, &CopyOptions::default())
+            .expect("4ch FLAC with mask 0x0 must downmix to stereo");
+    assert_eq!(flac_disc_stats.channels, 2);
 
     let invalid_upmix = AudioDecodeTransform {
         channels: Some(6),

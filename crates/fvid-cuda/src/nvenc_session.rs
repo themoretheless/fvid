@@ -15,18 +15,21 @@ pub struct CodecGuid {
     pub data3: u16,
     pub data4: [u8; 8],
 }
-type GuidCount = unsafe extern "system" fn(*mut c_void, *mut u32) -> i32;
-type Guids = unsafe extern "system" fn(*mut c_void, *mut CodecGuid, u32, *mut u32) -> i32;
+type GuidCount = unsafe extern "system" fn(*mut c_void, *mut u32) -> crate::nvenc_sdk::NVENCSTATUS;
+type Guids =
+    unsafe extern "system" fn(*mut c_void, *mut CodecGuid, u32, *mut u32) -> crate::nvenc_sdk::NVENCSTATUS;
 type Preset = unsafe extern "system" fn(
     *mut c_void,
     crate::nvenc_sdk::GUID,
     crate::nvenc_sdk::GUID,
     *mut crate::nvenc_sdk::NV_ENC_PRESET_CONFIG,
-) -> u32;
-type Initialize =
-    unsafe extern "system" fn(*mut c_void, *mut crate::nvenc_sdk::NV_ENC_INITIALIZE_PARAMS) -> u32;
-type Destroy = unsafe extern "system" fn(*mut c_void) -> i32;
-type Open = unsafe extern "system" fn(*mut OpenParams, *mut *mut c_void) -> i32;
+) -> crate::nvenc_sdk::NVENCSTATUS;
+type Initialize = unsafe extern "system" fn(
+    *mut c_void,
+    *mut crate::nvenc_sdk::NV_ENC_INITIALIZE_PARAMS,
+) -> crate::nvenc_sdk::NVENCSTATUS;
+type Destroy = unsafe extern "system" fn(*mut c_void) -> crate::nvenc_sdk::NVENCSTATUS;
+type Open = unsafe extern "system" fn(*mut OpenParams, *mut *mut c_void) -> crate::nvenc_sdk::NVENCSTATUS;
 #[repr(C)]
 pub(crate) struct FunctionTable {
     version: u32,
@@ -857,7 +860,7 @@ impl NvencSession {
         }
         self.device.handles()?;
         self.device.synchronize()?;
-        if self.initialized && (!self.pending.is_empty() || self.failed) {
+        if self.initialized && !self.pending.is_empty() && !self.failed {
             self.flush_encoder()?;
         }
         while let Some(&index) = self.pending.front() {

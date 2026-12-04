@@ -90,7 +90,10 @@ impl AudioStream for SmfAudioReader {
     fn reset_decoder(&mut self, decoder: &mut Box<dyn crate::audio::AudioDecode>) -> Result<()> {
         decoder.reset();
         if self.window < self.packet_count() {
-            self.presentation_floor = self.window as i64 * WINDOW_MILLISECONDS as i64;
+            self.presentation_floor = i64::try_from(self.window)
+                .ok()
+                .and_then(|w| w.checked_mul(i64::from(WINDOW_MILLISECONDS as u32)))
+                .unwrap_or(i64::MAX);
             self.window = 0;
         }
         Ok(())

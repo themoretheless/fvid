@@ -289,7 +289,6 @@ mod quad_speaker_acceptance {
                     matrix.write_all(block).unwrap();
                 }
                 assert!(matrix.frame_complete());
-                drop(matrix);
                 let samples: Vec<f64> = bytes
                     .chunks_exact(8)
                     .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
