@@ -1,8 +1,8 @@
 {
   "target": 1000,
   "counting_rule": "One independently confirmed problem or useful capability; fixture variants and baseline integration repairs are excluded. Only accepted entries count.",
-  "accepted_count": 998,
-  "next_id": "FVID-1002",
+  "accepted_count": 999,
+  "next_id": "FVID-1003",
   "historical_paths": {
     "revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
     "paths": [
@@ -11233,6 +11233,17 @@
       "result": "Forward the original open file into WAVE inspection and copying. Across five paired runs, planning and export each use one read-only open and the full plan, statistics and output WAVE bytes match the baseline.",
       "status": "accepted",
       "validation": "batch-654-validation.json"
+    },
+    {
+      "id": "FVID-1002",
+      "batch": 655,
+      "title": "Reuse the first WAVE concat input after fallback qualification",
+      "source": "crates/fvid-media/src/owned_concat.rs",
+      "regression": "tests/adts_wave_remux_concat_parity_regressions.rs",
+      "before": "WAVE concat opened and discarded the first input when checking its fallback signature before the WAVE planner and remuxer reopened it. In two-input tests, planning and export each used four input opens.",
+      "result": "Forward the qualified descriptor into WAVE inspection and PCM copying. Planning and export each use three input opens with the same plan, statistics, output bytes and PCM seam.",
+      "status": "accepted",
+      "validation": "batch-655-validation.json"
     }
   ],
   "pending_count": 3

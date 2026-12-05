@@ -36,6 +36,17 @@ fn open_supported_files(
     }
     Some(files)
 }
+fn open_wave_fallback(sources: &[PathBuf]) -> Result<Option<File>, String> {
+    let Some(source) = sources.first() else {
+        return Ok(None);
+    };
+    let unsupported = "request is not an owned ADTS Matroska concat";
+    let mut file = File::open(source).map_err(|_| unsupported.to_owned())?;
+    if !crate::owned_wave_inspect::is_wave_reader(&mut file).unwrap_or(false) {
+        return Err(unsupported.into());
+    }
+    Ok(Some(file))
+}
 pub fn concat(
     sources: &[PathBuf],
     destination: &Path,
@@ -58,13 +69,10 @@ pub fn concat(
         return Err("output already exists".into());
     }
     let Some(files) = open_supported_files(sources, destination, options) else {
-        if sources
-            .first()
-            .is_some_and(|p| !crate::owned_wave_inspect::is_wave(p).unwrap_or(false))
-        {
-            return Err("request is not an owned ADTS Matroska concat".into());
-        }
-        return crate::owned_wave_remux::concat(sources, destination, options);
+        let first_file = open_wave_fallback(sources)?;
+        return crate::owned_wave_remux::concat_with_first_file(
+            sources, first_file, destination, options,
+        );
     };
     let readers = open_readers_from_files(files, options)?;
     let mut stats = crate::owned_matroska_remux::publish(destination, options, |output| {
@@ -141,13 +149,8 @@ pub fn plan_concat(
     }
     crate::owned_budget::check_rss_budget(options)?;
     let Some(files) = open_supported_files(sources, Path::new("planned.mka"), options) else {
-        if sources
-            .first()
-            .is_some_and(|p| !crate::owned_wave_inspect::is_wave(p).unwrap_or(false))
-        {
-            return Err("request is not an owned ADTS Matroska concat".into());
-        }
-        return crate::owned_wave_plan::plan_concat(sources, options);
+        let first_file = open_wave_fallback(sources)?;
+        return crate::owned_wave_plan::plan_concat_with_first_file(sources, first_file, options);
     };
     let meta_bytes = crate::owned_matroska::estimate_adts_matroska_metadata_bytes(Some(options))
         .map_err(|e| e.to_string())?;

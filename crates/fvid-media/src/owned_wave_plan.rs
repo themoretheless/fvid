@@ -106,6 +106,13 @@ pub fn plan_trim_pcm(
     plan(&[source], None, "trim-pcm", Some((from, to)), options)
 }
 pub fn plan_concat(sources: &[PathBuf], options: &CopyOptions) -> Result<MediaPlan> {
+    plan_concat_with_first_file(sources, None, options)
+}
+pub(crate) fn plan_concat_with_first_file(
+    sources: &[PathBuf],
+    first_file: Option<std::fs::File>,
+    options: &CopyOptions,
+) -> Result<MediaPlan> {
     if options.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
         return Err("media operation cancelled".into());
     }
@@ -123,7 +130,7 @@ pub fn plan_concat(sources: &[PathBuf], options: &CopyOptions) -> Result<MediaPl
         return Err("plan concat requires 2..=256 inputs".into());
     }
     let paths: Vec<_> = sources.iter().map(|p| p.as_path()).collect();
-    plan(&paths, None, "concat", None, options)
+    plan(&paths, first_file, "concat", None, options)
 }
 #[cfg(test)]
 mod tests {
