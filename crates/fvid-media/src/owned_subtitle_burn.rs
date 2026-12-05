@@ -3,6 +3,8 @@ use crate::{owned_matroska as mkv, owned_y4m as y4m};
 use fvid_control::CopyOptions;
 use std::{fs::File, io::BufReader, path::Path};
 type Result<T> = std::result::Result<T, String>;
+const UNSUPPORTED_SOURCE: &str =
+    "owned subtitle burn requires Y4M or supported single-track Matroska/MP4 video";
 fn prepare(
     source: &Path,
     subs: &Path,
@@ -14,12 +16,15 @@ fn prepare(
     usize,
     Option<BufReader<File>>,
 )> {
-    use std::io::Seek;
+    use std::io::{BufRead, Seek};
     let mut bridge = None;
     let mut y4m_reader = None;
     let meta_working_bytes = crate::owned_lossless::options_matroska_metadata_working_bytes(options)?;
     let first_file = File::open(source).map_err(|e| e.to_string())?;
     let mut maybe_y4m = BufReader::new(first_file);
+    let is_mp4 = crate::owned_mp4::recognizes_prefix(
+        maybe_y4m.fill_buf().map_err(|error| error.to_string())?,
+    );
     let mut line = Vec::new();
     let is_y4m = y4m::line(&mut maybe_y4m, &mut line).is_ok_and(|present| present)
         && y4m::Header::parse(&line).is_ok();
@@ -49,6 +54,9 @@ fn prepare(
     } else {
         drop(maybe_y4m);
         bridge = crate::owned_mp4_video_bridge::prepare(source, Some(options))?;
+        if is_mp4 && bridge.is_none() {
+            return Err(UNSUPPORTED_SOURCE.into());
+        }
         let container_source = bridge.as_ref().map_or(source, |t| t.path.as_path());
         let mut limits = crate::owned_webm::Limits::default();
         let effective_packet_limit = options
@@ -90,10 +98,7 @@ fn prepare(
                 Some(options),
             )
         {
-            return Err(
-                "owned subtitle burn requires Y4M or supported single-track Matroska/MP4 video"
-                    .into(),
-            );
+            return Err(UNSUPPORTED_SOURCE.into());
         }
         let index_bytes = reader
             .estimated_index_payload_bytes()

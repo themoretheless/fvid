@@ -10,5 +10,13 @@
   "commands": [
     "cargo test --test wave_subtitle_and_burn_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "subtitle_burn_mp4_follow_up": {
+    "baseline_revision": "8d3d2f7",
+    "fixture": "tests/fixtures/playback-errors/multitrack-lossless-budget-parity/multitrack-avc-aac.mp4",
+    "fixture_sha256": "ab358eac90b5deba0ff02665249ab3e6e078b7c64955c47ed1155b5fee1e8fa5",
+    "baseline": "Planning refused a valid multitrack MP4 with zero EBML variable integer after treating it as Matroska.",
+    "result": "Both planning and export give the supported single-track format diagnostic. Export leaves no destination. Single-track MP4 still exports and the result decodes with the original frame count.",
+    "verification": "Focused wave_subtitle_and_burn_handle_reuse test, locked offline with no default features. Before: 1 failed. After: 1 passed."
+  }
 }

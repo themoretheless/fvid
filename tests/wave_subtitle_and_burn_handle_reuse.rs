@@ -109,5 +109,17 @@ fn wave_remux_subtitle_convert_and_burn_reuse_handles() {
     assert_eq!(stats.video_frames, original.video_frames);
     assert_eq!(rendered.video_frames, original.video_frames);
 
+    let multitrack =
+        burn_y4m.with_file_name("multitrack-lossless-budget-parity/multitrack-avc-aac.mp4");
+    let options = CopyOptions::default();
+    let refusal = "owned subtitle burn requires Y4M or supported single-track Matroska/MP4 video";
+    let plan_error = plan_burn_subtitles(&multitrack, &burn_srt, &options).unwrap_err();
+    assert_eq!(plan_error.to_string(), refusal);
+    let rejected_output = temp.join("rejected-multitrack.mkv");
+    let export_error =
+        burn_subtitles(&multitrack, &rejected_output, &burn_srt, &options).unwrap_err();
+    assert_eq!(export_error.to_string(), refusal);
+    assert!(!rejected_output.exists());
+
     let _ = fs::remove_dir_all(&temp);
 }
