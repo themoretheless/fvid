@@ -54,6 +54,36 @@
       "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-6.packet": "3b19d875e75abf0ba05a8927165d274a2095fc751be35bbb089534beaf0e3c6a",
       "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-6.samples": "33e96de2f0df1ad843bf3d8e62f93de257b6d9f1ae6d6e13ffe6f8c0ff9231b8",
       "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0.config": "4e5ae81befc0c9a063990ab3042d5d04be54dd42fc8e1c09e4a41007de2f4d47"
+    },
+    "owned_matroska_exports": [
+      {
+        "fixture": "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1.mkv",
+        "fixture_sha256": "e70a8e22fd0b0fb8bb8ab959a9865b88af7fc6f3412681a16e9365538ea20c4d",
+        "frames": 4,
+        "result": "Public transcode_lossless exported a Matroska file whose decoded color, opacity and bit depth exactly matched the source through EOF."
+      },
+      {
+        "fixture": "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0.mkv",
+        "fixture_sha256": "a688341330bf0d536839c2747fb1b141ceb9ce88d9b73934ad5aab2e3bcd2697",
+        "frames": 7,
+        "result": "Public transcode_lossless exported a Matroska file whose decoded color, opacity and bit depth exactly matched the source through EOF."
+      }
+    ]
+  },
+  "adts": {
+    "cause": "The decoded-audio planner used the smaller of the packet and controlled-memory limits, but always reported a transport packet cap.",
+    "before": "The Linux and Windows suite_core_2 regressions reported ADTS packet exceeds budget with only a controlled-memory limit of one byte.",
+    "after": "The planner reports the controlled-memory budget when it is the limiting cap. The export regression confirms the three independent refusals for RSS, packet size and controlled memory and checks that none publishes a destination.",
+    "tests_passed": [
+      "native_audio_library_plan::plan_refuses_requests_the_owned_writer_cannot_execute",
+      "native_audio_library_plan::public_audio_plan_uses_owned_stages_without_publication_or_progress",
+      "native_adts_library_export::interval_stops_before_bad_tail_and_failures_never_publish",
+      "native_adts_library_export::prefix_count_metadata_and_completion_are_not_internal_pcm_policies"
+    ],
+    "configuration": "cargo test --locked --offline --no-default-features --features media; existing test bodies and fixtures, external programs disabled",
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/aac-packet-prefix.aac": "5bf02ad573990c14e59f72292f174f026f5b22be25dbd56b39ba6c01bd9a2be8",
+      "tests/fixtures/playback-errors/wave-probe-info.wav": "84b20e64fda11d7ad8ee3b70acaeed06446755960eda299791f5ca91c9292159"
     }
   }
 }
