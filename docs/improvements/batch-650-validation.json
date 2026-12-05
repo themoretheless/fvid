@@ -10,5 +10,72 @@
   "commands": [
     "cargo test --test audio_route_remux_and_overlay_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "fvid_0983_and_0984_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "current_revision": "b4e44642b73cc4045fdd8099ac5fdbff96d1a55c",
+    "baseline": "Reopen the input at the previous policy, probe and decode locations in the measured remux and overlay routes. Other code is shared.",
+    "pairs": 5,
+    "test_runs_passed": 20,
+    "successful_read_opens": {
+      "baseline": {
+        "0984-plan": {
+          "main.y4m": 2,
+          "fg.y4m": 2
+        },
+        "0984-export": {
+          "main.y4m": 3,
+          "fg.y4m": 2
+        },
+        "0983-mkv-plan": {
+          "tone.mka": 4
+        },
+        "0983-mkv": {
+          "tone.mka": 2
+        },
+        "0983-mp4-plan": {
+          "avc-aac-segment.mp4": 3
+        },
+        "0983-mp4-to-mkv": {
+          "avc-aac-segment.mp4": 3
+        },
+        "0983-mp4-to-mp4": {
+          "avc-aac-segment.mp4": 3
+        }
+      },
+      "current": {
+        "0984-plan": {
+          "main.y4m": 1,
+          "fg.y4m": 1
+        },
+        "0984-export": {
+          "main.y4m": 3,
+          "fg.y4m": 1
+        },
+        "0983-mkv-plan": {
+          "tone.mka": 3
+        },
+        "0983-mkv": {
+          "tone.mka": 1
+        },
+        "0983-mp4-plan": {
+          "avc-aac-segment.mp4": 2
+        },
+        "0983-mp4-to-mkv": {
+          "avc-aac-segment.mp4": 2
+        },
+        "0983-mp4-to-mp4": {
+          "avc-aac-segment.mp4": 1
+        }
+      }
+    },
+    "complete_plans_equal": true,
+    "remux_and_overlay_outputs_byte_identical": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6"
+    },
+    "regression": "tests/audio_route_remux_and_overlay_handle_reuse.rs",
+    "method": "Five alternating pairs counting successful read-only libc open calls by operation. Compare full plans with temporary paths normalized and compare complete output bytes for remux and overlay."
+  }
 }

@@ -124,6 +124,23 @@ fn uses_native_audio_route_and_remux_reuse_open_file_handles() {
 
     let remux_stats = remux(&mka, &out_mka, &opts).unwrap();
     assert!(remux_stats.packets > 0);
+    let mp4 = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4");
+    let bounded = CopyOptions {
+        max_packet_bytes: 1 << 20,
+        max_controlled_bytes: Some(32 << 20),
+        ..Default::default()
+    };
+    let plan = plan_remux(&mp4, &bounded).expect("plan bounded MP4 remux");
+    assert_eq!(plan.command, "remux");
+    for suffix in ["mkv", "mp4"] {
+        let out = temp_dir.join(format!("mp4-remux.{suffix}"));
+        let stats = remux(&mp4, &out, &bounded).expect("bounded MP4 remux");
+        if suffix == "mkv" {
+            assert!(stats.packets > 0);
+        }
+        assert_eq!(fvid::media::probe(&out).unwrap().streams.len(), 2, "{suffix}");
+    }
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
@@ -148,6 +165,10 @@ fn decode_overlay_plan_reuses_main_and_foreground_handles() {
     let plan = fvid::native_plan::decode_overlay(&main, &fg, 0, 0).unwrap();
     assert_eq!(plan.command, "decode");
     assert_eq!(plan.inputs.len(), 2);
+    let out = dir.join("overlay.mkv");
+    let stats = fvid::media::overlay_video(&main, &fg, &out, 0, 0, &CopyOptions::default())
+        .expect("export overlay");
+    assert_eq!(stats.video_frames, 1);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
