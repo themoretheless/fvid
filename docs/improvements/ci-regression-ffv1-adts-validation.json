@@ -11,7 +11,7 @@
     "https://github.com/FFmpeg/FFmpeg/blob/181907dd2668dafb5133d23f6431b0f05b4f12e3/libavcodec/ffv1.c"
   ],
   "ffv1": {
-    "cause": "A growing range context bank in a nonkeyframe was filled with configured keyframe probabilities. It must be recreated with zero probabilities; retained banks and keyframe initialization are separate.",
+    "cause": "A growing range context bank in a nonkeyframe was filled with configured keyframe probabilities. The replacement bank starts at zero. Keyframes still load the configured state.",
     "before": {
       "ffv1-v3-alpha-gray-8-coder1-1.packet": "truncated FFV1 range payload",
       "ffv1-v3-switch-coder1-depth8-rgb0-3.packet": "truncated FFV1 range payload"
@@ -80,10 +80,22 @@
       "native_adts_library_export::interval_stops_before_bad_tail_and_failures_never_publish",
       "native_adts_library_export::prefix_count_metadata_and_completion_are_not_internal_pcm_policies"
     ],
-    "configuration": "cargo test --locked --offline --no-default-features --features media; existing test bodies and fixtures, external programs disabled",
+    "configuration": "cargo test --locked --offline --no-default-features --features media with existing integration tests and fixtures and external programs disabled",
     "fixture_sha256": {
       "tests/fixtures/playback-errors/aac-packet-prefix.aac": "5bf02ad573990c14e59f72292f174f026f5b22be25dbd56b39ba6c01bd9a2be8",
-      "tests/fixtures/playback-errors/wave-probe-info.wav": "84b20e64fda11d7ad8ee3b70acaeed06446755960eda299791f5ca91c9292159"
+      "tests/fixtures/playback-errors/wave-probe-info.wav": "84b20e64fda11d7ad8ee3b70acaeed06446755960eda299791f5ca91c9292159",
+      "tests/fixtures/audio/aac-stereo.aac": "a7820d4dbd8a1e4d619246a986aa48efcf94856640215db6a5648509bfeb8314"
+    },
+    "package_test_contract": {
+      "initial_ci": "https://github.com/themoretheless/fvid/actions/runs/47475618089/job/145534234500",
+      "finding": "The codec unit test configured only a memory cap but required the packet-cap diagnostic. The public suite required the memory-cap diagnostic for the same options.",
+      "revision": "The unit test explicitly exercises both resource caps with exact diagnostic and no-publication assertions. It still checks decoder working-set refusal and byte-identical output with sufficient memory.",
+      "verified_public_cases": [
+        "A one-byte packet limit rejects stereo AAC with the packet diagnostic.",
+        "A one-byte memory limit rejects stereo AAC with the controlled-memory diagnostic.",
+        "An equal packet and memory limit keeps the packet diagnostic.",
+        "The existing public planner and interval export regressions pass."
+      ]
     }
   }
 }

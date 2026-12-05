@@ -493,7 +493,7 @@ pub(crate) fn source_descriptor_from_file_and_head_for_decode(
             if let Some(limit) = memory_limit {
                 if error == "ADTS packet exceeds budget" {
                     return format!(
-                        "controlled memory budget exceeded: ADTS payload exceeds {limit} bytes"
+                        "controlled memory budget exceeded: ADTS payload exceeds the {limit}-byte limit"
                     );
                 }
             }
