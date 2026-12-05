@@ -71,5 +71,40 @@
       "tests/fixtures/audio/aac-native-edit.m4a": "2e4d08ae244bfd7950a3c49e04161169de3fc46aa4bda16af766ff87d12b1d2e",
       "tests/fixtures/audio/aac-stereo.mka": "a0774a1a24946f856f3b94c0f3c8c69ca93a108a917db0aebda40fee85838faa"
     }
+  },
+  "aac_channel_routing_requalification": {
+    "current_revision": "b1f0fd24979d3d33366f71149a7d03d7dff57ae8",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only opens of each AAC source when planning and exporting mono PCM with a 64 MiB controlled memory limit. Compare full plans, statistics and output WAVE bytes.",
+    "reconstructed_baseline": {
+      "FVID-0955": "Open and parse the container separately for routing qualification and for the routing applied to the export. Reuse the existing routing implementation on each newly opened reader.",
+      "FVID-0956": "Open ADTS again to fetch AudioSpecificConfig during the decode plan and during export. The bounded export also runs the decode plan."
+    },
+    "successful_read_opens": {
+      "baseline": {
+        "mp4-plan": 1,
+        "mp4-export": 3,
+        "matroska-plan": 1,
+        "matroska-export": 3,
+        "adts-plan": 2,
+        "adts-export": 4
+      },
+      "current": {
+        "mp4-plan": 1,
+        "mp4-export": 1,
+        "matroska-plan": 1,
+        "matroska-export": 1,
+        "adts-plan": 1,
+        "adts-export": 2
+      }
+    },
+    "matching_result_sha256": "2f12cfc31ae24789416da392f628f8f340e29109a6e42ebd4beb82b2e227ed5a",
+    "fixture_sha256": {
+      "tests/fixtures/audio/aac-config12-71.m4a": "f00e0cab42b99a43539c4d84ec547055e88cd4996814eed450520a6f0daf4c5f",
+      "tests/fixtures/audio/aac-stereo.mka": "a0774a1a24946f856f3b94c0f3c8c69ca93a108a917db0aebda40fee85838faa",
+      "tests/fixtures/audio/aac-stereo.aac": "a7820d4dbd8a1e4d619246a986aa48efcf94856640215db6a5648509bfeb8314"
+    }
   }
 }

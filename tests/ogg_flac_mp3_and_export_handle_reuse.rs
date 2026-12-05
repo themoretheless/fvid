@@ -144,7 +144,12 @@ fn aac_routing_and_adts_container_loudnorm_reuse_readers_and_prefix_info() {
         ..Default::default()
     };
 
-    for rel in ["audio/aac-stereo.aac", "audio/aac-native-edit.m4a"] {
+    for rel in [
+        "audio/aac-stereo.aac",
+        "audio/aac-native-edit.m4a",
+        "audio/aac-config12-71.m4a",
+        "audio/aac-stereo.mka",
+    ] {
         let source = root.join(rel);
         let plan = plan_decode_audio(&source, &fold_transform, &options).unwrap();
         assert_eq!(plan.command, "decode-audio");
