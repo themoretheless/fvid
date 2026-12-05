@@ -47,6 +47,17 @@ fn wave_remux_subtitle_convert_and_burn_reuse_handles() {
     let wav_out = temp.join("trimmed.wav");
     let wav_stats = trim(&wav_in, &wav_out, 0, 50_000, &CopyOptions::default()).unwrap();
     assert_eq!(wav_stats.payload_bytes, 100);
+    let wav_bytes = fs::read(&wav_out).unwrap();
+    assert!(wav_bytes.windows(info_payload.len()).any(|bytes| bytes == info_payload));
+
+    let bounded = CopyOptions {
+        max_controlled_bytes: Some(1 << 20),
+        ..CopyOptions::default()
+    };
+    let bounded_out = temp.join("trimmed-bounded.wav");
+    let bounded_stats = trim(&wav_in, &bounded_out, 0, 50_000, &bounded).unwrap();
+    assert_eq!(bounded_stats.payload_bytes, wav_stats.payload_bytes);
+    assert_eq!(fs::read(bounded_out).unwrap(), wav_bytes);
 
     // 2. Subtitle conversion plan & convert across SRT, ASS, and MKV inputs
     let srt_in = temp.join("test.srt");

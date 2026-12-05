@@ -44,5 +44,37 @@
       "subtitle-burn.y4m": "1fd1781e0da2bff8361b05da8abc5b2fad5a918f2afd2c54ca2e423827794b63",
       "subtitle-burn.srt": "9a5356ad9415658e410c4120b90dd97698f55e9749977d4541631f85ce2bdf1e"
     }
+  },
+  "wave_and_subtitle_handle_reuse_requalification": {
+    "current_revision": "0aea90b",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens of the source and instrument the WAVE INFO scan calls. Alternate separately compiled binaries and compare full plans, export statistics and output bytes with temporary paths normalized.",
+    "baseline": "Restore distinct WAVE signature, G.711 qualification and PCM copy opens, plus the unbounded INFO size pass. Restore reopening the subtitle source after checking the EBML signature.",
+    "metrics": {
+      "wave": {
+        "baseline": 6,
+        "current": 2
+      },
+      "wave_info_scans": {
+        "baseline": 4,
+        "current": 2
+      },
+      "srt": {
+        "baseline": 4,
+        "current": 2
+      },
+      "matroska": {
+        "baseline": 4,
+        "current": 2
+      }
+    },
+    "matching_normalized_result_sha256": "55a6853c3ac1345b6d30be2544fc825d969c4ad7e78380a18a8e43727725ba7d",
+    "scope": {
+      "FVID-0965": "WAVE PCM trim plan and export with an INFO name chunk and default unbounded controls",
+      "FVID-0966": "SRT and Matroska subtitle plan and export with one cue"
+    },
+    "follow_up_test": "Bounded and unbounded WAVE exports must retain the INFO name and produce identical output bytes."
   }
 }
