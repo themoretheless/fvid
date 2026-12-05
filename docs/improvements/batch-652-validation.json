@@ -223,5 +223,45 @@
     },
     "method": "Five alternating pairs on the same checkout using libc interposition to count successful read-only open calls. A one-packet quota admits the FLAC or edited AAC predecessor and still checks the trailing Matroska geometry.",
     "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
+  },
+  "fvid_0991_and_0992_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "baseline": "Only the handle reuse in Matroska lossless validation and writing, and in MP4 and Matroska bounded Y4M validation, was reverted.",
+    "current_revision": "9746963246a152df3b9b6e270bf3308d728d767e",
+    "test": "video_budget_webm_lossless_and_loudness_plan_reuse_handles",
+    "passes": 10,
+    "pairs": 5,
+    "successful_read_opens": {
+      "baseline": {
+        "0991": {
+          "remux.mkv": 4
+        },
+        "0992-mp4": {
+          "avc-aac-segment.mp4": 3
+        },
+        "0992-mkv": {
+          "remux.mkv": 3
+        }
+      },
+      "current": {
+        "0991": {
+          "remux.mkv": 2
+        },
+        "0992-mp4": {
+          "avc-aac-segment.mp4": 2
+        },
+        "0992-mkv": {
+          "remux.mkv": 2
+        }
+      }
+    },
+    "complete_plans_equal": true,
+    "ffv1_output_byte_identical": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6"
+    },
+    "regression": "tests/video_budget_webm_lossless_and_loudness_plan_handle_reuse.rs",
+    "method": "Five alternating pairs with labeled operations and successful read-only libc open calls. Compare full plans after normalizing the temporary paths, and compare complete FFV1 output bytes."
   }
 }
