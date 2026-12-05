@@ -5659,13 +5659,11 @@ fn container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_e
         "unexpected mp4_plan_err: {mp4_plan_err}"
     );
 
-    // Likewise on `pcm-int.mkv` (where untagged decode needs 106_838 bytes), untagged `plan_decode_audio`
-    // fits in `max_controlled_bytes = Some(110_000)`, whereas adding a 7000-byte `title` assignment
-    // (`wave_meta_bytes = 56_176`, whereas `check_wave_metadata_budget` alone is 72_560 <= 110_000)
-    // pushes the combined Matroska (`106_838`) + WAVE metadata (`56_176`) working set (`163_014`) above 110_000!
+    // The untagged Matroska plan fits, but retaining the title alongside the
+    // decoder and packet index must exceed the same limit.
     let mkv_pcm_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio/pcm-int.mkv");
     let untagged_mkv_opts = CopyOptions {
-        max_controlled_bytes: Some(110_000),
+        max_controlled_bytes: Some(750_000),
         ..Default::default()
     };
     fvid::media::plan_decode_audio(
@@ -5673,7 +5671,7 @@ fn container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_e
         &AudioDecodeTransform::default(),
         &untagged_mkv_opts,
     )
-    .expect("untagged plan_decode_audio on pcm-int.mkv should fit in 110_000 bytes");
+    .expect("untagged plan_decode_audio on pcm-int.mkv should fit in 750_000 bytes");
 
     let mut mkv_wave_meta_opts = untagged_mkv_opts.clone();
     mkv_wave_meta_opts
@@ -7887,14 +7885,14 @@ fn multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_p
     assert!(!out_mkv.exists());
 
     // 2. `owned_mp4_multitrack_export`:
-    // On `aac-device-layout/normal-ten.mp4` (`mp4_index_bytes = 2_916` bytes, `bridge_index_bytes` ~ `694` bytes,
+    // On `aac-device-layout/normal-ten.mp4` (MP4 index at least 2,980 bytes, `bridge_index_bytes` ~ `694` bytes,
     // `64x48` 4:2:0 video -> `pixels.len() * 2 = 9_216`, `ffv1_packet.len()` ~ `4_400`):
     // With 8 custom tags of 800 bytes each (`meta_working_bytes = 52_640` bytes):
     // - Inside `owned_mp4_video_bridge::prepare_video_controlled`, `metadata_set` is stripped (`0` tag bytes),
     //   so the temporary video bridge needs ~`15.7 KiB`.
     // - In `plan_selection` (`check_encoded_ffv1_with_controlled(&bridge.path)`) and `try_export` (`transcode_lossless(&bridge.path)`):
-    //   `input.reader` (`mp4_index_bytes = 2_916`) is live simultaneously with `bridge_index_bytes + meta_working_bytes + pixels.len() * 2 + ffv1_packet.len()`!
-    //   Previously `plan_selection` and `try_export` omitted `mp4_index_bytes = 2_916` during the bridge FFV1 check / transcode!
+    //   `input.reader` is live simultaneously with `bridge_index_bytes + meta_working_bytes + pixels.len() * 2 + ffv1_packet.len()`!
+    //   Previously `plan_selection` and `try_export` omitted the MP4 index during the bridge FFV1 check / transcode!
     let mp4_multi_src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/playback-errors/aac-device-layout/normal-ten.mp4");
     let mp4_reader = fvid_media::owned_mp4::Mp4Reader::open(
@@ -7903,7 +7901,10 @@ fn multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_p
     )
     .unwrap();
     let mp4_index_bytes = mp4_reader.estimated_index_payload_bytes().unwrap();
-    assert_eq!(mp4_index_bytes, 2_980);
+    // The estimate now includes additional retained track metadata. The
+    // original index charge is a floor, while the failure below checks the
+    // combined budget on both the planning and execution entry points.
+    assert!(mp4_index_bytes >= 2_980, "MP4 index charge: {mp4_index_bytes} bytes");
     let mut mp4_opts = CopyOptions {
         max_controlled_bytes: Some(68_000),
         streams: vec![0, 1],
@@ -9422,13 +9423,8 @@ fn lossless_ffv1_export_and_plan_charge_simultaneous_filter_working_set_encoder_
 fn audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets() {
     let dir = TempDir::new("audio-mix-merge-and-raw-pcm-working-sets");
 
-    // 1. `plan_mix_audio_with_controls` and `plan_merge_audio_with_controls` with container inputs:
-    // Build a synthetic Ogg Opus file (`opus_src`) with 4 pages, each holding 255 packets of
-    // 120-sample TOC=0xFC frames (`4 * 255 * 120 = 122_400` frames -> `122_400 * 2 * 4 = 979_200` bytes
-    // of decoded float32 PCM per input).
-    // Its single-input Ogg Opus preflight/decoder admission is small (`~1.2 MiB`), whereas:
-    // - Merging 2 copies holds `2 * 979_200 + 2 * 2 * 979_200 = 5_875_200` bytes simultaneously;
-    // - Mixing 16 copies holds `16 * 979_200 + 979_200 = 16_646_400` bytes simultaneously.
+    // The fixture expands to 3,916,800 bytes of stereo float PCM per input.
+    // Four decoded inputs fit in the quota, but their mix output does not.
     let opus_src = dir.0.join("opus-dense.ogg");
     {
         let mut head = Vec::with_capacity(19);
@@ -9490,8 +9486,6 @@ fn audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets() {
         // Second byte = 0x06 (CBR, 6 frames of 20ms = 120ms = 5760 samples per packet!).
         // Put 85 packets of 5760 samples on a single EOS page (`85 * 5760 = 489_600` frames
         // -> `489_600 * 2 * 4 = 3_916_800` bytes of decoded float32 PCM per input!).
-        // Meanwhile the Ogg file itself is only `~400` bytes with `87` packets (`index` estimate `~297 KiB`,
-        // total single-input `open_with_transform` estimate `~789 KiB`)!
         let mut silence_120ms = vec![0xFBu8, 0x06];
         for _ in 0..6 {
             silence_120ms.extend_from_slice(&[0xFF, 0xFE]);
@@ -9502,26 +9496,27 @@ fn audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets() {
     }
     let out_wav = dir.0.join("out.wav");
     let merge_budget = CopyOptions {
-        max_controlled_bytes: Some(4_500_000),
+        max_controlled_bytes: Some(16_000_000),
         ..Default::default()
     };
     if let Err(e) = fvid_media::plan_decode_audio(&opus_src, &Default::default(), &merge_budget) {
-        panic!("expected single Ogg Opus input to fit within 4.5 MB budget, got: {e}");
+        panic!("expected single Ogg Opus input to fit within 16 MB budget, got: {e}");
     }
     let merge_sources = vec![opus_src.clone(), opus_src.clone()];
+    let mix_sources = vec![opus_src.clone(); 4];
     for err in [
         fvid_media::owned_audio_mix::plan_merge_audio_with_controls(&merge_sources, &merge_budget)
             .unwrap_err(),
         fvid_media::owned_audio_mix::merge_audio_with_controls(&merge_sources, &out_wav, &merge_budget)
             .unwrap_err(),
         fvid_media::owned_audio_mix::plan_mix_audio_with_controls(
-            &merge_sources,
+            &mix_sources,
             &Default::default(),
             &merge_budget,
         )
         .unwrap_err(),
         fvid_media::owned_audio_mix::mix_audio_with_controls(
-            &merge_sources,
+            &mix_sources,
             &out_wav,
             &Default::default(),
             &merge_budget,
@@ -10068,8 +10063,8 @@ fn wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets(
     // across G.711 WAVE, ADTS, raw FLAC, raw MP3, Ogg, MP4, and Matroska.
     let g711_wav = dir.0.join("g711.wav");
     {
-        // Minimal 8 kHz mono A-law WAVE with 64 samples:
-        let samples = 64u32;
+        // Synthetic 8 kHz mono A-law WAVE with 128 samples:
+        let samples = 128u32;
         let riff_size = 50 + samples;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"RIFF");

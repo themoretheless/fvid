@@ -72,30 +72,70 @@ fn final_concat_metadata_video_selection_and_trim_handle_reuse_work() {
     //    validate_video_selection_with_options, audio_stream_index_from_metadata,
     //    is_owned_audio_trim_source, and trim_aac_with_options
     let mp4_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/playback-errors/avc-aac-edts-hold.mp4");
-    if mp4_path.exists() {
-        let mut video_opts = fvid::media::CopyOptions::default();
-        video_opts.streams = vec![0];
-        let y4m_plan =
-            fvid::native_plan::trim_y4m_with_options(&mp4_path, 0, 100_000, &video_opts)
-                .expect("trim y4m plan");
-        assert_eq!(y4m_plan.command, "trim");
+        .join("tests/fixtures/playback-errors/multitrack-avc-mp4-stream-metadata/avc-dual-aac-tracks.mp4");
+    let mut video_opts = fvid::media::CopyOptions::default();
+    video_opts.streams = vec![0];
+    let y4m_plan =
+        fvid::native_plan::trim_y4m_with_options(&mp4_path, 0, 20_000, &video_opts)
+            .expect("trim y4m plan");
+    assert_eq!(y4m_plan.command, "trim");
 
-        assert!(
-            fvid::native_media::is_owned_audio_trim_source_with_options(
-                &mp4_path,
-                &fvid::media::CopyOptions::default(),
-            )
-            .expect("is_owned_audio_trim_source_with_options")
-        );
+    assert!(
+        fvid::native_media::is_owned_audio_trim_source_with_options(
+            &mp4_path,
+            &fvid::media::CopyOptions::default(),
+        )
+        .expect("is_owned_audio_trim_source_with_options")
+    );
 
-        let mut aac_opts = fvid::media::CopyOptions::default();
-        aac_opts.streams = vec![1];
-        let aac_plan =
-            fvid::native_plan::trim_aac_with_options(&mp4_path, 0, 100_000, &aac_opts)
-                .expect("trim aac plan");
-        assert_eq!(aac_plan.command, "trim");
-    }
+    let mut aac_opts = fvid::media::CopyOptions::default();
+    aac_opts.streams = vec![1];
+    let aac_plan =
+        fvid::native_plan::trim_aac_with_options(&mp4_path, 0, 20_000, &aac_opts)
+            .expect("trim aac plan");
+    assert_eq!(aac_plan.command, "trim");
 
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn aac_trim_reuses_the_open_file_after_description_changes() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/playback-errors/mp4-remux-prefix-budget/dynamic-stsd-mixed.m4a");
+    let controls = fvid::media::CopyOptions {
+        streams: vec![0],
+        max_packet_bytes: 16,
+        max_packets: Some(1),
+        ..Default::default()
+    };
+
+    let plan = fvid::native_plan::trim_aac_with_options(&source, 0, 20_000, &controls)
+        .expect("AAC trim must accept the first packet across description changes");
+    assert_eq!(plan.command, "trim");
+    assert_eq!(plan.streams.len(), 1);
+    assert_eq!(plan.streams[0].index, 0);
+    assert_eq!(plan.streams[0].codec, "aac");
+
+    let controls = fvid::media::CopyOptions {
+        max_packets: Some(2),
+        ..controls
+    };
+    let err = fvid::native_plan::trim_aac_with_options(&source, 0, 50_000, &controls)
+        .expect_err("AAC trim must still reject the oversized second packet");
+    assert!(err.contains("MP4 packet exceeds budget"), "{err}");
+}
+
+#[test]
+fn concat_with_exhausted_packet_budget_validates_standalone_audio() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/playback-errors/flac-streaminfo/valid_baseline.flac");
+    let controls = fvid::media::CopyOptions {
+        max_packets: Some(1),
+        ..Default::default()
+    };
+    fvid::native_audio_mix::validate_concat_segments_with_options(
+        &[source.clone(), source],
+        &controls,
+    )
+    .expect("a single-stream FLAC segment must qualify even after the packet budget is exhausted");
 }

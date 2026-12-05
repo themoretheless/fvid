@@ -602,8 +602,8 @@ pub fn aac_source_info_selected_with_options(
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
 ) -> Result<AacSourceInfo> {
-    aac_source_info_selected_from_file_with_options(
-        std::fs::File::open(source)?,
+    inspect_aac_source(
+        || std::fs::File::open(source),
         selected,
         interval,
         options,
@@ -612,6 +612,15 @@ pub fn aac_source_info_selected_with_options(
 
 pub(crate) fn aac_source_info_selected_from_file_with_options(
     file: std::fs::File,
+    selected: Option<usize>,
+    interval: Option<(Duration, Duration)>,
+    options: &fvid_media::CopyOptions,
+) -> Result<AacSourceInfo> {
+    inspect_aac_source(|| Ok(file), selected, interval, options)
+}
+
+fn inspect_aac_source(
+    open: impl FnOnce() -> std::io::Result<std::fs::File>,
     selected: Option<usize>,
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
@@ -640,7 +649,7 @@ pub(crate) fn aac_source_info_selected_from_file_with_options(
         options.max_packets,
     )?;
     control.check()?;
-    let input = BufReader::new(file);
+    let input = BufReader::new(open()?);
     aac_source_info_selected_from_reader_with_options(input, selected, interval, options, &mut control)
 }
 

@@ -72,5 +72,14 @@
     "crates/fvid-media/src/owned_y4m_impl.rs": "1e9b5d95c3bf88878b38158c9d43202acdbb49b785de0c2abf42434cf80941e5",
     "crates/fvid-media/src/owned_matroska_copy_impl.rs": "5cdd1c85f2c1069ab12d0c17113eeb695bf08eb65e1e39d69907584a869f2021"
   },
-  "source_hash_note": "Shared checkout at report time, not a frozen test input snapshot."
+  "source_hash_note": "Shared checkout at report time, not a frozen test input snapshot.",
+  "accepted_ids": [
+    "FVID-0001",
+    "FVID-0002",
+    "FVID-0003",
+    "FVID-0004",
+    "FVID-0005",
+    "FVID-0006",
+    "FVID-0007"
+  ]
 }
