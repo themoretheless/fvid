@@ -11149,11 +11149,11 @@
     {
       "id": "FVID-0994",
       "batch": 652,
-      "title": "Derive ADTS container status from cached_info instead of reopening the file in native_plan::finish_trim_aac_plan",
+      "title": "Reuse the inspected AAC container signature when planning trim",
       "source": "src/native_plan.rs",
-      "regression": "tests/video_budget_webm_lossless_and_loudness_plan_handle_reuse.rs",
-      "before": "finish_trim_aac_plan unconditionally called native_export::is_adts_source(source) even when cached_info: Some(&AudioSourceInfo) had already been computed.",
-      "result": "Checked info.max_packet_and_index_bytes.is_none() when cached_info is Some(info) to distinguish ADTS from MP4/Matroska without reopening the file.",
+      "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs",
+      "before": "Correct route selection reopened every already inspected AAC source to detect ADTS. Optional memory estimates could not distinguish container AAC from ADTS.",
+      "result": "Carry the detected ADTS signature alongside cached stream information. Five paired checks preserve the complete plans and reduce successful read opens from 3 to 2 for ADTS and from 2 to 1 for MP4 and Matroska.",
       "status": "accepted",
       "validation": "batch-652-validation.json"
     },

@@ -19,5 +19,76 @@
     "platform": "macOS arm64",
     "passed": 1,
     "failed": 0
+  },
+  "fvid_0994_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "baseline": "b06b9521acb1f8fe9c8eef33e7345931d5327c10",
+    "test": "trim_plan_uses_the_detected_aac_container_with_default_memory_options",
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        }
+      ],
+      "current": [
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        }
+      ]
+    },
+    "identical_plans": true,
+    "functional_runs_passed": 10,
+    "fixture_sha256": {
+      "aac-mono-44k.aac": "e9108704ac04107647d9e27cb98832dae9f38ef21c9d387530159d669e6c169f",
+      "aac-960-48000.m4a": "a0f49b0e6b15aba84978fb2d020a143e832f549391a527b38855f4cf99a1dfc1",
+      "aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs on the same sparse checkout, counting successful read-only libc open calls. Both builds run the same selected-stream trim-plan assertions and emit the complete plans for comparison.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
   }
 }
