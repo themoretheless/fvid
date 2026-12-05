@@ -98,5 +98,16 @@ fn wave_remux_subtitle_convert_and_burn_reuse_handles() {
         burn_subtitles(&burn_y4m, &burn_out, &burn_srt, &CopyOptions::default()).unwrap();
     assert_eq!(burn_stats.video_frames, 3);
 
+    let mp4 = burn_y4m.with_file_name("avc-bypass-lossless.mp4");
+    let mp4_plan = plan_burn_subtitles(&mp4, &burn_srt, &CopyOptions::default()).unwrap();
+    assert_eq!(mp4_plan.command, "burn-subtitles");
+    let mp4_out = temp.join("burned-mp4.mkv");
+    let stats = burn_subtitles(&mp4, &mp4_out, &burn_srt, &CopyOptions::default()).unwrap();
+    let original = fvid_media::decode_video(&mp4).unwrap();
+    let rendered = fvid_media::decode_video(&mp4_out).unwrap();
+    assert!(original.video_frames > 0);
+    assert_eq!(stats.video_frames, original.video_frames);
+    assert_eq!(rendered.video_frames, original.video_frames);
+
     let _ = fs::remove_dir_all(&temp);
 }
