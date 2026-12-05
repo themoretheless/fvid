@@ -10,5 +10,93 @@
   "commands": [
     "cargo test --test ogg_flac_mp3_and_export_handle_reuse --test matroska_mp4_g711_descriptor_and_reader_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "loudness_spool_and_mix_handle_reuse_requalification": {
+    "current_revision": "e405f594b3f7e70d6de932d8c39583cce36cf3be",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only source opens by phase while comparing packet-work estimates, loudness statistics, mix statistics and the mixed output bytes. Packet work is queried twice per input, using default and bounded options. The mix uses two float WAVE exports of the same MP3 fixture.",
+    "reconstructed_baseline": {
+      "FVID-0953": "Open the source again after signature inspection to decode the loudness spool. During recognition, call the path-based qualifier for formats that require more than the signature.",
+      "FVID-0954": "Open the source again after reading its signature to inspect packet work or decode it for mixing."
+    },
+    "successful_read_opens": {
+      "baseline": {
+        "packet-work": {
+          "g711-alaw-48k-450ms.wav": 4,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 4,
+          "ogg-joint-chained-5ch-0x37.ogg": 4,
+          "flac-4ch-quad.flac": 4,
+          "raw-stereo.mp3": 4
+        },
+        "recognizes": {
+          "g711-alaw-48k-450ms.wav": 2,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 1,
+          "ogg-joint-chained-5ch-0x37.ogg": 1,
+          "flac-4ch-quad.flac": 1,
+          "raw-stereo.mp3": 1
+        },
+        "spool": {
+          "g711-alaw-48k-450ms.wav": 5,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 4,
+          "flac-4ch-quad.flac": 4,
+          "raw-stereo.mp3": 4,
+          "aac-native-edit.m4a": 4,
+          "aac-stereo.mka": 4
+        },
+        "mix": {
+          "b.wav": 2,
+          "a.wav": 2
+        }
+      },
+      "current": {
+        "packet-work": {
+          "g711-alaw-48k-450ms.wav": 2,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 2,
+          "ogg-joint-chained-5ch-0x37.ogg": 2,
+          "flac-4ch-quad.flac": 2,
+          "raw-stereo.mp3": 2
+        },
+        "recognizes": {
+          "g711-alaw-48k-450ms.wav": 1,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 1,
+          "ogg-joint-chained-5ch-0x37.ogg": 1,
+          "flac-4ch-quad.flac": 1,
+          "raw-stereo.mp3": 1
+        },
+        "spool": {
+          "g711-alaw-48k-450ms.wav": 4,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 3,
+          "flac-4ch-quad.flac": 3,
+          "raw-stereo.mp3": 3,
+          "aac-native-edit.m4a": 3,
+          "aac-stereo.mka": 3
+        },
+        "mix": {
+          "a.wav": 1,
+          "b.wav": 1
+        }
+      }
+    },
+    "matching_result_sha256": "5047336a1c76dd17325370a0ec831d0db67b1a215e6f75f165740ed1c894ac38",
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/media-trim-loudness/g711-alaw-48k-450ms.wav": "5563a734cc5d3d1445235dacfddacfc31e0e6a2f02e2c00e13177e9b07d35c87",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/ogg-vorbis-chained-5ch-0x37.ogg": "54a2c832c604fa56b5e7b4111017aa453d5410fb40838d536c56ad2b9eb25811",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/ogg-joint-chained-5ch-0x37.ogg": "590b1355943bac26bbb048bad196f0f205d664ec910bf5bc4147b703dad4e00e",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/flac-4ch-quad.flac": "44b92174d958b42097dc478b807bb0f9392d9f444712810434be2e0664bcb9b3",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/raw-stereo.mp3": "672d4487643cd2c5325b1f64ffbcf669c108d10254b9ef640bb23b91034d8c81",
+      "tests/fixtures/audio/aac-native-edit.m4a": "2e4d08ae244bfd7950a3c49e04161169de3fc46aa4bda16af766ff87d12b1d2e",
+      "tests/fixtures/audio/aac-stereo.mka": "a0774a1a24946f856f3b94c0f3c8c69ca93a108a917db0aebda40fee85838faa"
+    }
+  },
+  "qualification_scope_follow_up": {
+    "ids": [
+      "FVID-0950",
+      "FVID-0951",
+      "FVID-0952"
+    ],
+    "historical_production_revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
+    "observation": "The three named supports entry points are compiled only for tests at the current revision. Establish their historical performance using the archived production routing and qualify the current production behavior independently."
+  }
 }
