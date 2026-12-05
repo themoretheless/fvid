@@ -1,7 +1,7 @@
 {
   "target": 1000,
   "counting_rule": "One independently confirmed problem or useful capability; fixture variants and baseline integration repairs are excluded. Only accepted entries count.",
-  "accepted_count": 1000,
+  "accepted_count": 997,
   "next_id": "FVID-1001",
   "historical_paths": {
     "revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
@@ -10670,7 +10670,7 @@
       "regression": "tests/ogg_flac_mp3_and_export_handle_reuse.rs",
       "before": "owned_audio_export::supports opened source to read the 12-byte magic header and then reopened the file in G.711, Ogg, MP4, Matroska, raw FLAC, raw MP3, ADTS, and PCM WAVE qualification branches.",
       "result": "Rewound and forwarded the open File handle into supports_from_file_and_law, open_selected_ogg_from_file, try_supports_from_file, matroska_selected_reader_and_codec_from_file, supports_from_file, and inspect.",
-      "status": "accepted",
+      "status": "pending",
       "validation": "batch-644-validation.json"
     },
     {
@@ -10681,7 +10681,7 @@
       "regression": "tests/ogg_flac_mp3_and_export_handle_reuse.rs",
       "before": "owned_mp4_audio_export::supports and try_supports opened and indexed the MP4 container three times: once in geometry_for_decode / try_descriptor_with_frames_for_decode, a second time in normalization_target, and a third time in decode_mp4_audio_pcm_targeted / decode_mp4_pcm_f64_targeted.",
       "result": "Added supports_from_reader and try_supports_from_file to pass a single indexed Mp4Reader through descriptor_with_frames_and_reader_from_reader_for_decode, normalization_target_from_reader, and decode_mp4_audio_reader_pcm_targeted.",
-      "status": "accepted",
+      "status": "pending",
       "validation": "batch-644-validation.json"
     },
     {
@@ -10692,7 +10692,7 @@
       "regression": "tests/ogg_flac_mp3_and_export_handle_reuse.rs",
       "before": "supports() across Matroska PCM, AAC, Opus, FLAC, MP3, and ALAC export modules opened and scanned the Matroska file in geometry_for_decode and then reopened and re-scanned the file in decode_matroska_*_pcm.",
       "result": "Added supports_from_reader across all 6 Matroska audio export modules to reuse the scanned WebmReader returned by geometry_and_reader_for_decode.",
-      "status": "accepted",
+      "status": "pending",
       "validation": "batch-644-validation.json"
     },
     {
@@ -11224,5 +11224,5 @@
       "validation": "batch-653-validation.json"
     }
   ],
-  "pending_count": 0
+  "pending_count": 3
 }

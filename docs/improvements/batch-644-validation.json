@@ -1,9 +1,6 @@
 {
   "batch": 644,
   "ids": [
-    "FVID-0950",
-    "FVID-0951",
-    "FVID-0952",
     "FVID-0953",
     "FVID-0954"
   ],
@@ -91,12 +88,41 @@
     }
   },
   "qualification_scope_follow_up": {
-    "ids": [
+    "pending_ids": [
       "FVID-0950",
       "FVID-0951",
       "FVID-0952"
     ],
-    "historical_production_revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
-    "observation": "The three named supports entry points are compiled only for tests at the current revision. Establish their historical performance using the archived production routing and qualify the current production behavior independently."
+    "checked_historical_revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
+    "checked_current_revision": "39e3e0cfe5cb7b0c525f14e792f48f9487a6ca5d",
+    "production_entry_point": "fvid_media::decode_audio_transformed",
+    "build": "cargo test --locked --offline --no-default-features with a focused export harness on the same eight fixtures in each checkout",
+    "historical_named_admission_calls": {
+      "FVID-0950": 0,
+      "FVID-0951": 0,
+      "FVID-0952": 0
+    },
+    "successful_source_read_opens_per_export": {
+      "g711": 1,
+      "ogg": 1,
+      "flac": 1,
+      "mp3": 1,
+      "adts": 2,
+      "wave": 1,
+      "mp4": 1,
+      "mka": 1
+    },
+    "matching_historical_and_current_export_stats_and_wave_sha256": {
+      "g711": "af16b3977082991f135e9fc3eb929b2fe087656024b93e2eecab70043bc2fde3",
+      "ogg": "442173ae25b945c972f41b36b045a91a0da41a70839129330c772adb3ec5e9fc",
+      "flac": "c590241ba1323099d848a8b423b7c39467328bf2fed97238b914b137c6d9253c",
+      "mp3": "0893cb70de4c38cf82ff48e2d1cbb3c885baf000907bf0c1d348fcd229687dd2",
+      "adts": "17d1fb777405a1dcf47ddf486c12c1971447737f94c6271b7269a4083eb0e4be",
+      "wave": "ff93b545d442927d87e914d55f4e30f7a112d172c54420ab07e4d2521f9c811e",
+      "mp4": "e6df43bd66aac08e74726b61e5a65ffceeaf1063c94f2b5cf0cebf27e8814ff1",
+      "mka": "85be20d43b2d3f259ff8e6fcac428682d5f2150e51bec216c7e2bd8fd4ffc889"
+    },
+    "reason": "The historical owned exports bypassed the instrumented supports entry points for all eight inputs. The file-based callers in the historical legacy module are outside the production library module graph. In the current revision the named supports entry points are compiled only for tests.",
+    "acceptance_gap": "Evidence of a distinct production improvement for each pending ID is still required."
   }
 }
