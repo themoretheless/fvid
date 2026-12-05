@@ -66,5 +66,25 @@ fn lossless_ffv1_compressed_video_and_multitrack_reuse_handles() {
     let dec_y4m = decode_video(&y4m_in).unwrap();
     assert_eq!(dec_y4m.video_frames, 3);
 
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/playback-errors");
+    let multi = fixtures.join("multitrack-lossless-budget-parity");
+    let mp4 = multi.join("multitrack-avc-aac.mp4");
+    let mkv = multi.join("multitrack-ffv1-aac.mkv");
+    let webm = fixtures.join("av1-alt-lf-all-zero-refmode0.webm");
+    for src in [&mp4, &webm] {
+        let decoded = decode_video(src).expect("decode compressed video");
+        assert!(decoded.video_frames > 0);
+    }
+    for (container, src) in [("mp4", &mp4), ("matroska", &mkv)] {
+        let plan =
+            plan_transcode_lossless(src, &LosslessTransform::default(), &controlled_opts, None)
+                .expect("plan multitrack lossless export");
+        assert_eq!(plan.streams.len(), 2);
+        let out = temp.join(format!("multitrack-{container}.mkv"));
+        let stats = transcode_lossless(src, &out, LosslessTransform::default(), &controlled_opts)
+            .expect("export multitrack FFV1 and retained audio");
+        assert!(stats.video_frames > 0);
+        assert_eq!(fvid_media::probe(&out).unwrap().streams.len(), 2);
+    }
     let _ = fs::remove_dir_all(&temp);
 }

@@ -104,17 +104,20 @@ fn audio_concat_loudness_decode_and_lossless_reuse_handles() {
 
     // 5. FVID-0989: native_lossless MP4 validation and transcode_lossless
     let mp4_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/playback-errors/avc-aac-edts-hold.mp4");
-    if mp4_path.exists() {
-        let lossless_plan = fvid::media::plan_transcode_lossless(
-            &mp4_path,
-            &fvid::media::LosslessTransform::default(),
-            &opts,
-            None,
-        )
-        .expect("plan transcode lossless");
-        assert_eq!(lossless_plan.command, "transcode-lossless");
-    }
+        .join("tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4");
+    let lossless_plan = fvid::media::plan_transcode_lossless(
+        &mp4_path,
+        &fvid::media::LosslessTransform::default(),
+        &opts,
+        None,
+    )
+    .expect("plan transcode lossless");
+    assert_eq!(lossless_plan.command, "transcode-lossless");
+
+    let video_out = temp_dir.join("verified-ffv1.mkv");
+    let video_stats = fvid::native_export::transcode_mp4_ffv1(&mp4_path, &video_out, None, None)
+        .expect("export MP4 to FFV1");
+    assert!(video_stats.video_frames > 0);
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }

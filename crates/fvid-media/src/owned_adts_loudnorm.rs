@@ -77,6 +77,7 @@ pub fn apply(
         crate::owned_adts_loudness::validate_configuration_channels_frames_and_reader(
             source,
             &decode_options,
+            options,
         )?;
     let mut known_info = validated_frames.map(|f| (validated_rate, validated_channels, f));
     if dual_pass || crate::owned_loudnorm::report_requested(Some(&resolved))? {
@@ -166,6 +167,7 @@ pub fn plan_loudnorm(
         crate::owned_adts_loudness::validate_configuration_channels_frames_and_reader(
             source,
             &decode_options,
+            options,
         )?;
     let mut known_info = validated_frames.map(|f| (validated_rate, validated_channels, f));
     let mut plan = if dual_pass || crate::owned_loudnorm::report_requested(Some(&resolved))? {

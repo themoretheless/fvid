@@ -1221,7 +1221,9 @@ impl Configuration {
                     state.models[i]
                         .try_reserve_exact(sizes[i])
                         .map_err(|_| invalid("cannot allocate FFV1 changed range contexts"))?;
-                    state.models[i].extend_from_slice(&self.sets[selected[i]].initial);
+                    // A growing nonkeyframe bank starts at zero. Configured
+                    // probabilities are loaded when establishing a keyframe.
+                    state.models[i].resize(sizes[i], [0; 32]);
                 }
             }
             state.tables[i] = self.sets[selected[i]].tables;

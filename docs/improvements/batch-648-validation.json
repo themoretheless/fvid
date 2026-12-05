@@ -10,5 +10,77 @@
   "commands": [
     "cargo test --test lossless_ffv1_and_multitrack_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "handle_reuse_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "current_revision": "1722b4ececcac4f4b7d7d1476ec77fde8c6006a2",
+    "baseline_groups": {
+      "baseline-a": "Restore prior FFV1 scanning, Y4M admission and compressed video source opens.",
+      "baseline-b": "Restore only MP4 and Matroska multitrack qualification reopens."
+    },
+    "test": "lossless_ffv1_compressed_video_and_multitrack_reuse_handles",
+    "runs_passed": 15,
+    "repeats_per_variant": 5,
+    "successful_read_opens": {
+      "0971": {
+        "baseline": {
+          "rotate-grid.y4m": 44,
+          "out1.mkv": 1
+        },
+        "current": {
+          "rotate-grid.y4m": 35,
+          "out1.mkv": 1
+        }
+      },
+      "0970": {
+        "baseline": {
+          "out1.mkv": 24
+        },
+        "current": {
+          "out1.mkv": 18
+        }
+      },
+      "0972-mp4": {
+        "baseline": {
+          "multitrack-avc-aac.mp4": 3
+        },
+        "current": {
+          "multitrack-avc-aac.mp4": 2
+        }
+      },
+      "0972-webm": {
+        "baseline": {
+          "av1-alt-lf-all-zero-refmode0.webm": 3
+        },
+        "current": {
+          "av1-alt-lf-all-zero-refmode0.webm": 2
+        }
+      },
+      "0973": {
+        "baseline": {
+          "multitrack-avc-aac.mp4": 10
+        },
+        "current": {
+          "multitrack-avc-aac.mp4": 7
+        }
+      },
+      "0974": {
+        "baseline": {
+          "multitrack-ffv1-aac.mkv": 15
+        },
+        "current": {
+          "multitrack-ffv1-aac.mkv": 12
+        }
+      }
+    },
+    "complete_plans_decode_stats_and_matroska_bytes_equal": true,
+    "method": "Count successful read-only libc open calls grouped by operation, alternating the current binary with separately compiled baseline binaries. Compare full plans after normalizing temporary paths, decoder statistics and complete Matroska outputs.",
+    "fixture_sha256": {
+      "rotate-grid.y4m": "6d1e134f44eaac34ff29484fba1a76b9a15a4a1790d7736fa06c3209254de967",
+      "av1-alt-lf-all-zero-refmode0.webm": "6ce3e0e91fcfd3b47e1cb139963741ccc6397b3560f5d9d5f599e4594ed8550b",
+      "multitrack-lossless-budget-parity/multitrack-avc-aac.mp4": "ab358eac90b5deba0ff02665249ab3e6e078b7c64955c47ed1155b5fee1e8fa5",
+      "multitrack-lossless-budget-parity/multitrack-ffv1-aac.mkv": "96352773011233b13338694fbf740d697de1789d094257aa41fb59c004b492e9"
+    }
+  }
 }

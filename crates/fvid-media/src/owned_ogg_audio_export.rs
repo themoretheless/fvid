@@ -29,13 +29,10 @@ pub(crate) fn open_selected_ogg_from_file(
     }
     .read_to_end(&mut bytes)
     .map_err(|e| e.to_string())?;
-    let max_packet = options
-        .max_controlled_bytes
-        .map_or(options.max_packet_bytes, |limit| {
-            options.max_packet_bytes.min(limit)
-        });
-    let ogg = crate::owned_ogg::Ogg::parse_bounded(&bytes, &limits, max_packet)
-        .map_err(|e| e.to_string())?;
+    // Preflight bounds the whole container and its packet index. The
+    // selected decoder applies the compressed byte limit to its active
+    // audio packets after identifying codec headers and the decode prefix.
+    let ogg = crate::owned_ogg::Ogg::parse(&bytes, &limits).map_err(|e| e.to_string())?;
     drop(bytes);
     let catalog = crate::owned_ogg_audio_catalog::from_ogg(&ogg).map_err(|e| e.to_string())?;
     let selected = match options.streams.as_slice() {

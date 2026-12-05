@@ -55,24 +55,22 @@ fn matroska_and_mp4_audio_timeline_chunked_pcm_and_single_pass_descriptor_succee
     .expect("decode mka audio");
     assert!(mka_stats.sample_frames > 0);
 
-    let mp4_src = Path::new("tests/fixtures/playback-errors/container-loudness-plan/aac-loudness.m4a");
-    if mp4_src.exists() {
-        let mp4_out = dir.join("mp4-out.wav");
-        let mp4_plan = plan_decode_audio(
-            mp4_src,
-            &AudioDecodeTransform::default(),
-            &CopyOptions::default(),
-        )
-        .expect("plan mp4 audio decode");
-        assert_eq!(mp4_plan.streams.len(), 1);
-        let mp4_stats = decode_audio_transformed(
-            mp4_src,
-            &mp4_out,
-            AudioDecodeTransform::default(),
-            &CopyOptions::default(),
-        )
-        .expect("decode mp4 audio");
-        assert!(mp4_stats.sample_frames > 0);
-    }
+    let mp4_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio/aac-960-48000.m4a");
+    let mp4_out = dir.join("mp4-out.wav");
+    let mp4_plan = plan_decode_audio(
+        &mp4_src,
+        &AudioDecodeTransform::default(),
+        &CopyOptions::default(),
+    )
+    .expect("plan mp4 audio decode");
+    assert_eq!(mp4_plan.streams.len(), 1);
+    let mp4_stats = decode_audio_transformed(
+        &mp4_src,
+        &mp4_out,
+        AudioDecodeTransform::default(),
+        &CopyOptions::default(),
+    )
+    .expect("decode mp4 audio");
+    assert!(mp4_stats.sample_frames > 0);
     let _ = std::fs::remove_dir_all(&dir);
 }

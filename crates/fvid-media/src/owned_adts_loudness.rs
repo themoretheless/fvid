@@ -10,9 +10,10 @@ fn policies(options: &CopyOptions) -> bool {
         && options.stream_metadata_set.is_empty()
         && options.stream_metadata_delete.is_empty()
 }
-pub(crate) fn validate_header_configuration_channels_and_reader(
+fn validate_header_configuration_channels_and_reader(
     source: &Path,
     options: &CopyOptions,
+    output_options: &CopyOptions,
 ) -> Result<(
     u32,
     u16,
@@ -46,7 +47,7 @@ pub(crate) fn validate_header_configuration_channels_and_reader(
         options,
     )?;
     let config = reader.configuration();
-    crate::owned_aac::stream::check_adts_decode_admission(reader.audio_specific_config(), options)
+    crate::owned_aac::stream::check_adts_decode_admission(reader.audio_specific_config(), output_options)
         .map_err(|e| e.to_string())?;
     let decoder = crate::owned_aac::NativeAacDecoder::new(reader.audio_specific_config())
         .map_err(|e| e.to_string())?;
@@ -107,12 +108,13 @@ pub(crate) fn validate_configuration_and_channels(
     source: &Path,
     options: &CopyOptions,
 ) -> Result<(u32, u16)> {
-    validate_configuration_channels_frames_and_reader(source, options)
+    validate_configuration_channels_frames_and_reader(source, options, options)
         .map(|(rate, channels, _, _)| (rate, channels))
 }
 pub(crate) fn validate_configuration_channels_frames_and_reader(
     source: &Path,
     options: &CopyOptions,
+    output_options: &CopyOptions,
 ) -> Result<(
     u32,
     u16,
@@ -125,7 +127,7 @@ pub(crate) fn validate_configuration_channels_frames_and_reader(
     )>,
 )> {
     let (header_rate, header_channels, header_mask, reader) =
-        validate_header_configuration_channels_and_reader(source, options)?;
+        validate_header_configuration_channels_and_reader(source, options, output_options)?;
     if crate::owned_wave_loudness::qualified_rate(header_rate) {
         let packet_limit = options
             .max_packet_bytes
@@ -239,7 +241,7 @@ fn check_meter_budget(source: &Path, rate: u32, options: &CopyOptions) -> Result
 }
 pub fn measure_loudness(source: &Path, options: &CopyOptions) -> Result<LoudnessStats> {
     let (header_rate, header_channels, mask, reader) =
-        validate_header_configuration_channels_and_reader(source, options)?;
+        validate_header_configuration_channels_and_reader(source, options, options)?;
     check_meter_budget(source, header_rate, options)?;
     let spool = crate::owned_adts_export::decode_reader_to_wave(
         reader,
@@ -333,7 +335,7 @@ pub(crate) fn plan_loudness_with_validated_info(
 }
 
 pub fn plan_loudness(source: &Path, options: &CopyOptions) -> Result<MediaPlan> {
-    let (rate, channels, frames, _) = validate_configuration_channels_frames_and_reader(source, options)?;
+    let (rate, channels, frames, _) = validate_configuration_channels_frames_and_reader(source, options, options)?;
     let known_info = frames.map(|f| (rate, channels, f));
     plan_loudness_with_validated_info(source, rate, known_info, options).map(|(plan, _)| plan)
 }

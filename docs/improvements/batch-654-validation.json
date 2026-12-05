@@ -1,0 +1,34 @@
+{
+  "batch": 654,
+  "ids": [
+    "FVID-1001"
+  ],
+  "status": "accepted",
+  "baseline_revision": "9255d635606174fd412d3639a993496e67c415ac",
+  "platform": "macOS arm64",
+  "fixture": "tests/fixtures/playback-errors/loudness-normalize-budget-parity/stereo-48k.wav",
+  "fixture_sha256": "0854c7c49b45ad55e4da5b5561f39210ea5d7d279ccf5d571ef2088e903a4521",
+  "method": "Count successful read-only libc opens of the source during WAVE remux planning and execution in separately compiled baseline and fixed binaries. Alternate five runs of each binary. Verify full plan and copy statistics and compare all output bytes.",
+  "repeats_per_variant": 5,
+  "runs_passed": 10,
+  "successful_read_opens": {
+    "baseline": {
+      "plan": 2,
+      "export": 2
+    },
+    "current": {
+      "plan": 1,
+      "export": 1
+    }
+  },
+  "matching_plan_stats_and_wave_sha256": "2c02a7c18f281a76987f97a83a414ba29cf671202b42965c008b697917bbc7ef",
+  "related_checks": {
+    "configuration": "--locked --offline --no-default-features --features media",
+    "test_sources": [
+      "tests/probe_remux_and_concat_handle_reuse.rs",
+      "tests/adts_wave_remux_concat_parity_regressions.rs"
+    ],
+    "passed": 3,
+    "failed": 0
+  }
+}

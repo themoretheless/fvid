@@ -10,5 +10,96 @@
   "commands": [
     "cargo test --test wave_subtitle_and_burn_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "subtitle_burn_mp4_follow_up": {
+    "baseline_revision": "8d3d2f7",
+    "fixture": "tests/fixtures/playback-errors/multitrack-lossless-budget-parity/multitrack-avc-aac.mp4",
+    "fixture_sha256": "ab358eac90b5deba0ff02665249ab3e6e078b7c64955c47ed1155b5fee1e8fa5",
+    "baseline": "Planning refused a valid multitrack MP4 with zero EBML variable integer after treating it as Matroska.",
+    "result": "Both planning and export give the supported single-track format diagnostic. Export leaves no destination. Single-track MP4 still exports and the result decodes with the original frame count.",
+    "verification": "Focused wave_subtitle_and_burn_handle_reuse test, locked offline with no default features. Before: 1 failed. After: 1 passed."
+  },
+  "container_handle_reuse_requalification": {
+    "current_revision": "1c987793209845de146f4c2a18a480740dda180f",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens in each measured phase. Alternate separately compiled binaries. Compare the complete MP4 plan, export statistics, exported Matroska bytes and FFV1 decoder statistics after normalizing temporary names.",
+    "baseline": "For MP4, close the signature handle before opening the index and call the existing path-based decoder for presentation. For Matroska, close the signature handle and reopen it when constructing the index reader. Keep all other paths identical.",
+    "successful_read_opens": {
+      "FVID-0967": {
+        "operation": "plan and execute subtitle burn on avc-bypass-lossless.mp4",
+        "baseline": 9,
+        "current": 5
+      },
+      "FVID-0968": {
+        "operation": "decode the FFV1 Matroska produced by subtitle burn on subtitle-burn.y4m",
+        "baseline": 4,
+        "current": 3
+      }
+    },
+    "matching_normalized_result_sha256": "47ff577d9ef18b160b3cdd5d426a10b596196947353a796d634cc8b2ebc2e57b",
+    "fixture_sha256": {
+      "avc-bypass-lossless.mp4": "7ab10e2f995dfdcc8b1b246d5b114a8481767e6581cd44bc4064b7bc9db307e8",
+      "subtitle-burn.y4m": "1fd1781e0da2bff8361b05da8abc5b2fad5a918f2afd2c54ca2e423827794b63",
+      "subtitle-burn.srt": "9a5356ad9415658e410c4120b90dd97698f55e9749977d4541631f85ce2bdf1e"
+    }
+  },
+  "wave_and_subtitle_handle_reuse_requalification": {
+    "current_revision": "0aea90b",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens of the source and instrument the WAVE INFO scan calls. Alternate separately compiled binaries and compare full plans, export statistics and output bytes with temporary paths normalized.",
+    "baseline": "Restore distinct WAVE signature, G.711 qualification and PCM copy opens, plus the unbounded INFO size pass. Restore reopening the subtitle source after checking the EBML signature.",
+    "metrics": {
+      "wave": {
+        "baseline": 6,
+        "current": 2
+      },
+      "wave_info_scans": {
+        "baseline": 4,
+        "current": 2
+      },
+      "srt": {
+        "baseline": 4,
+        "current": 2
+      },
+      "matroska": {
+        "baseline": 4,
+        "current": 2
+      }
+    },
+    "matching_normalized_result_sha256": "55a6853c3ac1345b6d30be2544fc825d969c4ad7e78380a18a8e43727725ba7d",
+    "scope": {
+      "FVID-0965": "WAVE PCM trim plan and export with an INFO name chunk and default unbounded controls",
+      "FVID-0966": "SRT and Matroska subtitle plan and export with one cue"
+    },
+    "follow_up_test": "Bounded and unbounded WAVE exports must retain the INFO name and produce identical output bytes."
+  },
+  "subtitle_burn_y4m_handle_reuse_requalification": {
+    "id": "FVID-0969",
+    "current_revision": "3e64fac5e14a66be5ea8cae3cc8adcf4ea8f6564",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens of subtitle-burn.y4m separately during planning and export, alternating independently compiled binaries. Compare the entire plan, export statistics and output Matroska bytes.",
+    "baseline": "Reconstruct the previous supports and MP4 recognizer preflights and reopen the Y4M file after reading its header.",
+    "successful_read_opens": {
+      "plan": {
+        "baseline": 5,
+        "current": 2
+      },
+      "export": {
+        "baseline": 4,
+        "current": 1
+      }
+    },
+    "remaining_plan_probe": "The independent source probe is present in both variants.",
+    "matching_result_sha256": "529c944a4da51d7311d3b7141d8e1f6f4691d68228d386c85252cea2d1f5e2a6",
+    "fixture_sha256": {
+      "subtitle-burn.y4m": "1fd1781e0da2bff8361b05da8abc5b2fad5a918f2afd2c54ca2e423827794b63",
+      "subtitle-burn.srt": "9a5356ad9415658e410c4120b90dd97698f55e9749977d4541631f85ce2bdf1e"
+    }
+  }
 }

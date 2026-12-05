@@ -11,39 +11,6 @@
   "regressions": [
     "tests/video_reader_regressions.rs"
   ],
-  "before": [
-    "evidence/batch-192-webm-before.rs",
-    "evidence/batch-192-native-before.rs",
-    "evidence/batch-192-tests-before.rs",
-    "evidence/batch-192-before.log",
-    "evidence/batch-192-acceptance-before.log"
-  ],
-  "checks": [
-    {
-      "log": "evidence/batch-192-after.log",
-      "passed": 2
-    },
-    {
-      "log": "evidence/batch-192-related-after.log",
-      "passed": 13
-    },
-    {
-      "log": "evidence/batch-192-playback-units.log",
-      "passed": 44
-    },
-    {
-      "log": "evidence/batch-192-core.log",
-      "passed": 359
-    },
-    {
-      "log": "evidence/batch-192-player-build.log",
-      "exit_code": 0
-    },
-    {
-      "log": "evidence/batch-192-fixtures-after.log",
-      "passed": 2
-    }
-  ],
   "source_hashes": {
     "/Users/themoretheless/Documents/Sources/fvid/src/playback/video/webm.rs": "52f142f3926b7f937334a329e5c8d4d3b43a9d65f6e1e8dd6648b8501285b0d1",
     "/Users/themoretheless/Documents/Sources/fvid/src/playback/video/native.rs": "acf739615951cc8174111f321900c31062d670311142f8417ee445ad9d57b453",
@@ -57,5 +24,73 @@
     "2 focused integration tests, 13 related Matroska/AVC/HEVC integration tests, 44 playback unit tests, 359 minimal-configuration (--no-default-features) tests, offline fixture unittest (2 tests), and full player binary build pass.",
     "ISO/IEC 14496-15 hev1/in-band HEVC parameter set delivery and Matroska V_MPEGH/ISO/HEVC / V_MPEG4/ISO/AVC reorder queue memory bounds govern these checks. All fixtures are pure synthetic offline files requiring neither FFmpeg nor network access."
   ],
-  "counting": "One playback video reader reorder-queue memory accounting, deferred in-band Matroska HEVC parameter handling, and pre-first-frame MP4 PTS reporting fix across src/playback/video/webm.rs and src/playback/video/native.rs (FVID-0199). No extra IDs for individual fixture cases."
+  "counting": "One playback video reader reorder-queue memory accounting, deferred in-band Matroska HEVC parameter handling, and pre-first-frame MP4 PTS reporting fix across src/playback/video/webm.rs and src/playback/video/native.rs (FVID-0199). No extra IDs for individual fixture cases.",
+  "historical_evidence": {
+    "original_before": [
+      "evidence/batch-192-webm-before.rs",
+      "evidence/batch-192-native-before.rs",
+      "evidence/batch-192-tests-before.rs",
+      "evidence/batch-192-before.log",
+      "evidence/batch-192-acceptance-before.log"
+    ],
+    "original_checks": [
+      {
+        "log": "evidence/batch-192-after.log",
+        "passed": 2
+      },
+      {
+        "log": "evidence/batch-192-related-after.log",
+        "passed": 13
+      },
+      {
+        "log": "evidence/batch-192-playback-units.log",
+        "passed": 44
+      },
+      {
+        "log": "evidence/batch-192-core.log",
+        "passed": 359
+      },
+      {
+        "log": "evidence/batch-192-player-build.log",
+        "exit_code": 0
+      },
+      {
+        "log": "evidence/batch-192-fixtures-after.log",
+        "passed": 2
+      }
+    ],
+    "archive_status": "The original evidence files listed here are absent from the delivered tree. The recheck below was executed independently on the committed synthetic fixtures."
+  },
+  "recheck": {
+    "production_revision": "52852f2053a779b8b2cf7d249668d28194f410f2",
+    "original_baseline_revision": "aca810ca163672e3b4f96fcedde0fc6122c6a3a6",
+    "method": "Each of the three existing assertions was run as an independent integration test. For the baseline replay, three behavior changes from the original baseline were reverted temporarily in the current production sources. The source files and Cargo manifest were restored byte for byte. The fixed test was linked to the unchanged production library built offline with --no-default-features --features media. External programs were disabled on both runs.",
+    "test_file": "tests/video_reader_regressions.rs",
+    "test_sha256": "d152399184a5891782808a730f2a96440f66f954edb19bdca7a01e88e6f1ab6f",
+    "fixtures": "tests/fixtures/playback-errors/video-readers/manifest.json",
+    "cases": [
+      {
+        "name": "matroska_reordered_packed_frames_enforce_queue_budget",
+        "before": "Tight playback budget accepted the queue of six packed frames.",
+        "after": "Tight playback budget returns the expected error. All six frames decode with the ample budget."
+      },
+      {
+        "name": "matroska_hevc_opens_with_deferred_inband_parameter_sets",
+        "before": "HEVC configuration has no parameter-set pair.",
+        "after": "Open succeeds, initial color description is default, and the in-band packet decodes a 64x64 frame."
+      },
+      {
+        "name": "mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind",
+        "before": "current_pts returned Some((0, 25)) before the first frame.",
+        "after": "current_pts is absent initially and after rewind, and present once a frame is read."
+      }
+    ],
+    "result": {
+      "baseline_exit_code": 101,
+      "baseline_failed": 3,
+      "fixed_exit_code": 0,
+      "fixed_passed": 3
+    },
+    "registry_count_delta": 0
+  }
 }

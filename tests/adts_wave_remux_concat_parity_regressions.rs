@@ -341,3 +341,37 @@ fn wave_and_adts_concat_to_matroska_and_wav_preserve_cli_and_api_option_parity()
         Some("ita")
     );
 }
+
+#[test]
+fn owned_wave_concat_preserves_samples_across_segments() {
+    use fvid_media::owned_wave_inspect;
+    use std::{
+        fs::File,
+        io::{Read, Seek, SeekFrom},
+    };
+
+    let dir = TempDir::new("wave-owned");
+    let sources = [fixture("wave-seg-a.wav"), fixture("wave-seg-b.wav")];
+    let output = dir.0.join("joined.wav");
+    let options = CopyOptions {
+        max_controlled_bytes: Some(1 << 20),
+        ..Default::default()
+    };
+    let plan = fvid_media::plan_concat(&sources, &options).unwrap();
+    assert_eq!(plan.inputs, sources);
+    assert_eq!(plan.streams[0].codec, "pcm_s16le");
+
+    let stats = fvid_media::concat(&sources, &output, &options).unwrap();
+    assert_eq!(stats.segments, sources.len());
+    let samples = |path: &Path| {
+        let mut file = File::open(path).unwrap();
+        let info = owned_wave_inspect::inspect(&mut file, None).unwrap();
+        file.seek(SeekFrom::Start(info.data_offset)).unwrap();
+        let mut samples = vec![0; info.data_bytes as usize];
+        file.read_exact(&mut samples).unwrap();
+        samples
+    };
+    let expected: Vec<_> = sources.iter().flat_map(|path| samples(path)).collect();
+    assert_eq!(stats.payload_bytes, expected.len() as u64);
+    assert_eq!(samples(&output), expected);
+}

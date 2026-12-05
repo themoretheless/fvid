@@ -1133,7 +1133,7 @@ pub fn plan_trim(
         && options.stream_metadata_delete.is_empty()
     {
         if options.streams.len() == 1
-            && let Ok(info) = crate::native_media::constant_audio_source_info_selected_with_interval_and_options(
+            && let Ok(info) = crate::native_media::constant_audio_source_for_trim(
                 source,
                 Some(options.streams[0]),
                 trim_interval,

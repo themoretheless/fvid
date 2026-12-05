@@ -602,8 +602,8 @@ pub fn aac_source_info_selected_with_options(
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
 ) -> Result<AacSourceInfo> {
-    aac_source_info_selected_from_file_with_options(
-        std::fs::File::open(source)?,
+    inspect_aac_source(
+        || std::fs::File::open(source),
         selected,
         interval,
         options,
@@ -612,6 +612,15 @@ pub fn aac_source_info_selected_with_options(
 
 pub(crate) fn aac_source_info_selected_from_file_with_options(
     file: std::fs::File,
+    selected: Option<usize>,
+    interval: Option<(Duration, Duration)>,
+    options: &fvid_media::CopyOptions,
+) -> Result<AacSourceInfo> {
+    inspect_aac_source(|| Ok(file), selected, interval, options)
+}
+
+fn inspect_aac_source(
+    open: impl FnOnce() -> std::io::Result<std::fs::File>,
     selected: Option<usize>,
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
@@ -640,7 +649,7 @@ pub(crate) fn aac_source_info_selected_from_file_with_options(
         options.max_packets,
     )?;
     control.check()?;
-    let input = BufReader::new(file);
+    let input = BufReader::new(open()?);
     aac_source_info_selected_from_reader_with_options(input, selected, interval, options, &mut control)
 }
 
@@ -1371,6 +1380,7 @@ pub fn audio_source_info_selected_with_interval_and_options(
     options: &fvid_media::CopyOptions,
 ) -> Result<AudioSourceInfo> {
     inspect_audio_source_selected(source, selected, interval, options, false)
+        .map(|source| source.info)
 }
 
 /// Inspect a source only when the selected MP4 track keeps one decoder setup.
@@ -1398,7 +1408,30 @@ pub fn constant_audio_source_info_selected_with_interval_and_options(
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
 ) -> Result<AudioSourceInfo> {
+    constant_audio_source_for_trim(source, selected, interval, options).map(|source| source.info)
+}
+
+pub(crate) struct InspectedAudioSource {
+    pub info: AudioSourceInfo,
+    pub is_adts: bool,
+}
+
+pub(crate) fn constant_audio_source_for_trim(
+    source: &Path,
+    selected: Option<usize>,
+    interval: Option<(Duration, Duration)>,
+    options: &fvid_media::CopyOptions,
+) -> Result<InspectedAudioSource> {
     inspect_audio_source_selected(source, selected, interval, options, true)
+}
+
+pub(crate) fn constant_audio_source_from_file_for_trim(
+    file: File,
+    selected: Option<usize>,
+    interval: Option<(Duration, Duration)>,
+    options: &fvid_media::CopyOptions,
+) -> Result<InspectedAudioSource> {
+    inspect_audio_source_kind_from_file(file, selected, interval, options, true)
 }
 
 pub(crate) fn constant_audio_source_info_selected_from_file_with_interval_and_options(
@@ -1416,7 +1449,7 @@ fn inspect_audio_source_selected(
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
     require_constant_description: bool,
-) -> Result<AudioSourceInfo> {
+) -> Result<InspectedAudioSource> {
     if options
         .cancel
         .as_ref()
@@ -1440,7 +1473,7 @@ fn inspect_audio_source_selected(
         options.max_packets,
     )?;
     control.check()?;
-    inspect_audio_source_selected_from_file(
+    inspect_audio_source_kind_from_file(
         File::open(source)?,
         selected,
         interval,
@@ -1450,12 +1483,23 @@ fn inspect_audio_source_selected(
 }
 
 pub(crate) fn inspect_audio_source_selected_from_file(
-    mut file: File,
+    file: File,
     selected: Option<usize>,
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
     require_constant_description: bool,
 ) -> Result<AudioSourceInfo> {
+    inspect_audio_source_kind_from_file(file, selected, interval, options, require_constant_description)
+        .map(|source| source.info)
+}
+
+fn inspect_audio_source_kind_from_file(
+    mut file: File,
+    selected: Option<usize>,
+    interval: Option<(Duration, Duration)>,
+    options: &fvid_media::CopyOptions,
+    require_constant_description: bool,
+) -> Result<InspectedAudioSource> {
     if options
         .cancel
         .as_ref()
@@ -1556,25 +1600,28 @@ pub(crate) fn inspect_audio_source_selected_from_file(
             let track=&reader.tracks[index];
             let decoder=if in_band_ps {fvid_media::owned_matroska_audio::MatroskaTimelineDecoder::with_in_band_ps(track)?} else {fvid_media::owned_matroska_audio::MatroskaTimelineDecoder::from_matroska(track)?};
             if track.sample_rate!=u64::from(decoder.sample_rate()) || (!in_band_ps && track.channels!=u64::from(decoder.channels())) {return Err(invalid("Matroska audio geometry disagrees with configuration"));}
-            return Ok(AudioSourceInfo {
-                channel_mask: decoder.channel_mask(),
-                stream_index: index,
-                sample_rate: decoder.sample_rate(),
-                channels: decoder.channels(),
-                codec: match (track.codec.as_str(), track.bit_depth) {
-                    ("A_ALAC", _) => "alac",
-                    ("A_PCM/INT/LIT" | "A_PCM/INT/BIG", 8) => "pcm_u8",
-                    ("A_PCM/INT/LIT", 16) => "pcm_s16le",
-                    ("A_PCM/INT/LIT", 24) => "pcm_s24le",
-                    ("A_PCM/INT/LIT", 32) => "pcm_s32le",
-                    ("A_PCM/INT/BIG", 16) => "pcm_s16be",
-                    ("A_PCM/INT/BIG", 24) => "pcm_s24be",
-                    ("A_PCM/INT/BIG", 32) => "pcm_s32be",
-                    ("A_PCM/FLOAT/IEEE", 32) => "pcm_f32le",
-                    ("A_PCM/FLOAT/IEEE", 64) => "pcm_f64le",
-                    _ => "aac",
+            return Ok(InspectedAudioSource {
+                is_adts: false,
+                info: AudioSourceInfo {
+                    channel_mask: decoder.channel_mask(),
+                    stream_index: index,
+                    sample_rate: decoder.sample_rate(),
+                    channels: decoder.channels(),
+                    codec: match (track.codec.as_str(), track.bit_depth) {
+                        ("A_ALAC", _) => "alac",
+                        ("A_PCM/INT/LIT" | "A_PCM/INT/BIG", 8) => "pcm_u8",
+                        ("A_PCM/INT/LIT", 16) => "pcm_s16le",
+                        ("A_PCM/INT/LIT", 24) => "pcm_s24le",
+                        ("A_PCM/INT/LIT", 32) => "pcm_s32le",
+                        ("A_PCM/INT/BIG", 16) => "pcm_s16be",
+                        ("A_PCM/INT/BIG", 24) => "pcm_s24be",
+                        ("A_PCM/INT/BIG", 32) => "pcm_s32be",
+                        ("A_PCM/FLOAT/IEEE", 32) => "pcm_f32le",
+                        ("A_PCM/FLOAT/IEEE", 64) => "pcm_f64le",
+                        _ => "aac",
+                    },
+                    max_packet_and_index_bytes: None,
                 },
-                max_packet_and_index_bytes: None,
             });
         }
         let mut reader = crate::container::mp4::Mp4Reader::open_indexed(
@@ -1649,34 +1696,37 @@ pub(crate) fn inspect_audio_source_selected_from_file(
         if track.sample_rate != decoder.sample_rate() || (!in_band_ps && track.channels != decoder.channels()) {
             return Err(invalid("MP4 container and decoder geometry disagree"));
         }
-        Ok(AudioSourceInfo {
-            channel_mask: decoder.channel_mask_opt(),
-            stream_index: index,
-            sample_rate: decoder.sample_rate(),
-            channels: decoder.channels(),
-            codec: match (&track.codec, track.configuration.first() == Some(&1)) {
-                (b"alac", _) => "alac",
-                (b"MAC3", _) => "mace3",
-                (b"MAC6", _) => "mace6",
-                (b"ima4", _) => "adpcm_ima_qt",
-                (b"ms\x00\x11", _) => "adpcm_ima_wav",
-                (b"ms\x00\x02", _) => "adpcm_ms",
-                (b"alaw", _) => "pcm_alaw",
-                (b"ulaw", _) => "pcm_mulaw",
-                (b"raw ", _) => "pcm_u8",
-                (b"sowt", _) => "pcm_s16le",
-                (b"twos", _) => "pcm_s16be",
-                (b"in24", true) => "pcm_s24le",
-                (b"in24", false) => "pcm_s24be",
-                (b"in32", true) => "pcm_s32le",
-                (b"in32", false) => "pcm_s32be",
-                (b"fl32", false) => "pcm_f32be",
-                (b"fl32", true) => "pcm_f32le",
-                (b"fl64", false) => "pcm_f64be",
-                (b"fl64", true) => "pcm_f64le",
-                _ => "aac",
+        Ok(InspectedAudioSource {
+            is_adts: false,
+            info: AudioSourceInfo {
+                channel_mask: decoder.channel_mask_opt(),
+                stream_index: index,
+                sample_rate: decoder.sample_rate(),
+                channels: decoder.channels(),
+                codec: match (&track.codec, track.configuration.first() == Some(&1)) {
+                    (b"alac", _) => "alac",
+                    (b"MAC3", _) => "mace3",
+                    (b"MAC6", _) => "mace6",
+                    (b"ima4", _) => "adpcm_ima_qt",
+                    (b"ms\x00\x11", _) => "adpcm_ima_wav",
+                    (b"ms\x00\x02", _) => "adpcm_ms",
+                    (b"alaw", _) => "pcm_alaw",
+                    (b"ulaw", _) => "pcm_mulaw",
+                    (b"raw ", _) => "pcm_u8",
+                    (b"sowt", _) => "pcm_s16le",
+                    (b"twos", _) => "pcm_s16be",
+                    (b"in24", true) => "pcm_s24le",
+                    (b"in24", false) => "pcm_s24be",
+                    (b"in32", true) => "pcm_s32le",
+                    (b"in32", false) => "pcm_s32be",
+                    (b"fl32", false) => "pcm_f32be",
+                    (b"fl32", true) => "pcm_f32le",
+                    (b"fl64", false) => "pcm_f64be",
+                    (b"fl64", true) => "pcm_f64le",
+                    _ => "aac",
+                },
+                max_packet_and_index_bytes,
             },
-            max_packet_and_index_bytes,
         })
     } else {
         let info = aac_source_info_selected_from_reader_with_options(
@@ -1686,13 +1736,16 @@ pub(crate) fn inspect_audio_source_selected_from_file(
             options,
             &mut control,
         )?;
-        Ok(AudioSourceInfo {
-            channel_mask: Some(info.channel_mask),
-            stream_index: info.stream_index,
-            sample_rate: info.sample_rate,
-            channels: info.channels,
-            codec: "aac",
-            max_packet_and_index_bytes: None,
+        Ok(InspectedAudioSource {
+            is_adts: crate::container::adts::header(&prefix[..read]).is_some(),
+            info: AudioSourceInfo {
+                channel_mask: Some(info.channel_mask),
+                stream_index: info.stream_index,
+                sample_rate: info.sample_rate,
+                channels: info.channels,
+                codec: "aac",
+                max_packet_and_index_bytes: None,
+            },
         })
     }
 }

@@ -1,0 +1,54 @@
+{
+  "batch": 656,
+  "ids": [
+    "FVID-1003"
+  ],
+  "status": "accepted",
+  "baseline_revision": "8f82c3dc445174c4624a2ac0e1f7113c068c7216",
+  "platform": "macOS arm64",
+  "synthetic_inputs": {
+    "generator": "tests/native_y4m_library_probe.rs: owned_probe_counts_variable_frame_headers_across_read_buffers",
+    "small": "2048 frames, 2x2 planar 4:2:0, 25 fps, alternating bare and tagged frame headers",
+    "large": "3 frames, 96x96 planar 4:2:0, 25 fps, with payloads larger than the read buffer"
+  },
+  "method": "Count successful libc read calls, bytes returned by those calls, and lseek calls on the input descriptor. Alternate separately built baseline and fixed binaries five times and compare complete MediaInfo with temporary paths normalized.",
+  "repeats_per_variant": 5,
+  "runs_passed": 10,
+  "metrics": {
+    "baseline": {
+      "small": {
+        "read_calls": 2050,
+        "read_bytes": 14969006,
+        "seek_calls": 4097
+      },
+      "large": {
+        "read_calls": 5,
+        "read_bytes": 24588,
+        "seek_calls": 7
+      }
+    },
+    "current": {
+      "small": {
+        "read_calls": 7,
+        "read_bytes": 37930,
+        "seek_calls": 2
+      },
+      "large": {
+        "read_calls": 5,
+        "read_bytes": 24588,
+        "seek_calls": 5
+      }
+    }
+  },
+  "matching_normalized_media_info_sha256": "d56b3e94e513e43143990fb08a46f398c31d3c90f9e248bff4a748df4431b66a",
+  "related_checks": {
+    "configuration": "--locked --offline --no-default-features",
+    "test_sources": [
+      "tests/native_y4m_library_probe.rs",
+      "tests/y4m_probe_and_lossless_preflight.rs"
+    ],
+    "passed": 7,
+    "failed": 0,
+    "media_build": "cargo check --locked --offline --no-default-features --features media passed"
+  }
+}

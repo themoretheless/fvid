@@ -1230,8 +1230,21 @@ pub(crate) fn trim_audio_with_options_and_cached_info(
     from: i64,
     to: i64,
     options: &fvid_media::CopyOptions,
-    cached_info: Option<&crate::native_media::AudioSourceInfo>,
+    cached_info: Option<&crate::native_media::InspectedAudioSource>,
 ) -> Result<MediaPlan> {
+    if options.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
+        return Err("media operation cancelled".into());
+    }
+    if options.max_packet_bytes == 0 {
+        return Err("packet byte limit must be positive".into());
+    }
+    if options.max_packets == Some(0) {
+        return Err("packet work limit requires at least one packet".into());
+    }
+    if options.max_controlled_bytes == Some(0) {
+        return Err("controlled memory limit must be positive".into());
+    }
+    fvid_media::owned_budget::check_rss_budget(options)?;
     let selected = options.streams.first().copied();
     let interval = (from >= 0 && to > from).then(|| {
         (
@@ -1241,10 +1254,10 @@ pub(crate) fn trim_audio_with_options_and_cached_info(
     });
     let owned_info;
     let (index, info) = if let Some(info) = cached_info {
-        (info.stream_index, info)
+        (info.info.stream_index, info)
     } else {
         let index = audio_stream_index_from_metadata(source, selected, options)?;
-        owned_info = crate::native_media::constant_audio_source_info_selected_with_interval_and_options(
+        owned_info = crate::native_media::constant_audio_source_for_trim(
             source,
             Some(index),
             interval,
@@ -1253,14 +1266,14 @@ pub(crate) fn trim_audio_with_options_and_cached_info(
         .map_err(|e| e.to_string())?;
         (index, &owned_info)
     };
-    if info.codec == "aac" {
+    if info.info.codec == "aac" {
         return finish_trim_aac_plan(source, from, to, index, Some(info), options);
     }
     let mut scoped = options.clone();
     scoped.streams = vec![index];
     let mut plan = decode_audio_from_source_info(
         source,
-        info,
+        &info.info,
         &AudioDecodeTransform {
             interval: Some((from, to)),
             ..Default::default()
@@ -1304,13 +1317,13 @@ pub fn trim_aac_with_options(
     let index = audio_stream_index_from_metadata(source, selected, options)?;
     let file = std::fs::File::open(source).map_err(|e| e.to_string())?;
     if let Ok(dup) = file.try_clone() {
-        if let Ok(info) = crate::native_media::constant_audio_source_info_selected_from_file_with_interval_and_options(
+        if let Ok(info) = crate::native_media::constant_audio_source_from_file_for_trim(
             dup,
             Some(index),
             interval,
             options,
         )
-            && info.codec == "aac"
+            && info.info.codec == "aac"
         {
             return finish_trim_aac_plan(source, from, to, index, Some(&info), options);
         }
@@ -1322,13 +1335,13 @@ pub fn trim_aac_with_options(
         )
         .map_err(|e| e.to_string())?;
     } else {
-        if let Ok(info) = crate::native_media::constant_audio_source_info_selected_from_file_with_interval_and_options(
+        if let Ok(info) = crate::native_media::constant_audio_source_from_file_for_trim(
             file,
             Some(index),
             interval,
             options,
         )
-            && info.codec == "aac"
+            && info.info.codec == "aac"
         {
             return finish_trim_aac_plan(source, from, to, index, Some(&info), options);
         }
@@ -1348,11 +1361,11 @@ fn finish_trim_aac_plan(
     from: i64,
     to: i64,
     index: usize,
-    cached_info: Option<&crate::native_media::AudioSourceInfo>,
+    cached_info: Option<&crate::native_media::InspectedAudioSource>,
     options: &fvid_media::CopyOptions,
 ) -> Result<MediaPlan> {
     let is_adts = match cached_info {
-        Some(info) => info.max_packet_and_index_bytes.is_none(),
+        Some(info) => info.is_adts,
         None => crate::native_export::is_adts_source(source).map_err(|e| e.to_string())?,
     };
     if is_adts {
@@ -1365,7 +1378,7 @@ fn finish_trim_aac_plan(
         ..Default::default()
     };
     let mut plan = match cached_info {
-        Some(info) => decode_audio_from_source_info(source, info, &transform, &scoped)?,
+        Some(info) => decode_audio_from_source_info(source, &info.info, &transform, &scoped)?,
         None => decode_audio_with_options(source, &transform, &scoped)?,
     };
     plan.command="trim".into();

@@ -445,7 +445,7 @@ fn one_byte_spatial_limit_retains_earlier_container_admission_refusals() {
     use fvid_media_info::AudioDecodeTransform;
     let dir = TestDir::new("one-byte-budget");
     for (ext, needle) in [
-        ("aac", "ADTS packet exceeds budget"),
+        ("aac", "controlled memory budget exceeded: ADTS payload exceeds the 1-byte limit"),
         ("mp4", "MP4 metadata exceeds budget"),
         ("mkv", "Matroska packet index limit"),
     ] {
@@ -457,10 +457,11 @@ fn one_byte_spatial_limit_retains_earlier_container_admission_refusals() {
             AudioDecodeTransform { channels: Some(2), ..Default::default() },
             &CopyOptions { max_controlled_bytes: Some(1), ..Default::default() },
         ).unwrap_err();
-        assert!(error.contains(needle), "{ext}: {error}");
-        assert!(!out.exists());
         if ext == "aac" {
-            assert!(!error.contains("controlled memory"), "{error}");
+            assert_eq!(error, needle);
+        } else {
+            assert!(error.contains(needle), "{ext}: {error}");
         }
+        assert!(!out.exists());
     }
 }

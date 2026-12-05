@@ -101,13 +101,11 @@ fn lossless_plan_and_export_reuse_eligibility_and_loudness_plan_reuses_geometry(
     assert_eq!(stats2.video_frames, 1);
 
     let ogg = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/playback-errors/ogg-opus-48k-stereo.ogg");
-    if ogg.exists() {
-        let mut opts = fvid::media::CopyOptions::default();
-        opts.max_controlled_bytes = Some(64 * 1024 * 1024);
-        let lplan = fvid::native_plan::loudness_with_options(&ogg, &opts, None).unwrap();
-        assert_eq!(lplan.command, "loudness");
-    }
+        .join("tests/fixtures/playback-errors/ogg-player-stereo/opus-2.ogg");
+    let mut opts = fvid::media::CopyOptions::default();
+    opts.max_controlled_bytes = Some(64 * 1024 * 1024);
+    let lplan = fvid::native_plan::loudness_with_options(&ogg, &opts, None).unwrap();
+    assert_eq!(lplan.command, "loudness");
 
     let _ = fs::remove_dir_all(&dir);
 }

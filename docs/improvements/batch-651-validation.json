@@ -10,5 +10,132 @@
   "commands": [
     "cargo test --test audio_concat_loudness_and_lossless_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "fixture_recheck": {
+    "before": "The AVC/AAC checks were guarded by exists() for an absent MP4 and skipped.",
+    "fixture": "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4",
+    "fixture_sha256": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6",
+    "command": "cargo test --locked --offline --test suite_core_0 -- --exact audio_concat_loudness_and_lossless_handle_reuse::audio_concat_loudness_decode_and_lossless_reuse_handles",
+    "platform": "macOS arm64",
+    "passed": 1,
+    "failed": 0
+  },
+  "fvid_0985_requalification": {
+    "platform": "macOS arm64",
+    "test": "concat_validation_keeps_finite_packet_admission_across_standalone_and_edited_mp4",
+    "mode": "locked offline no-default-features",
+    "baseline": "Revert only file-handle reuse in geometry_with_options and segment_packet_count, restoring each path-based reopen.",
+    "current_revision": "34842a4",
+    "functional_runs_passed": 10,
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        }
+      ],
+      "current": [
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        }
+      ]
+    },
+    "identical_admission": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/flac-streaminfo/valid_baseline.flac": "a2b2ccf284142d87bfb5889b313e637ebe949afbeb219ca98a5b63421fb4a658",
+      "tests/fixtures/playback-errors/mp4-concat-edit-work/early.m4a": "0924a0da220693543e43c56c455b030c644091363dd034ae3934891fcfe4d776",
+      "tests/fixtures/audio/aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs on the same checkout using libc interposition to count successful read-only open calls. A one-packet quota admits the FLAC or edited AAC predecessor and still checks the trailing Matroska geometry.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
+  },
+  "handle_reuse_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "baseline": "Only the four file-reuse changes in the tested operations were reverted.",
+    "current_revision": "bf167b3a5c13f114ca12b0a8ee028de4bbbb4576",
+    "test": "audio_concat_loudness_decode_and_lossless_reuse_handles",
+    "passes": 10,
+    "pairs": 5,
+    "successful_read_opens": {
+      "baseline": {
+        "0986": {
+          "a.mka": 5
+        },
+        "0987": {
+          "a.mka": 2
+        },
+        "0988": {
+          "a.wav": 4
+        },
+        "0989": {
+          "avc-aac-segment.mp4": 4
+        }
+      },
+      "current": {
+        "0986": {
+          "a.mka": 2
+        },
+        "0987": {
+          "a.mka": 1
+        },
+        "0988": {
+          "a.wav": 3
+        },
+        "0989": {
+          "avc-aac-segment.mp4": 2
+        }
+      }
+    },
+    "complete_plans_equal": true,
+    "ffv1_output_byte_identical": true,
+    "regression": "tests/audio_concat_loudness_and_lossless_handle_reuse.rs",
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6"
+    },
+    "method": "Alternate builds in five pairs with the same assertions. Label the four operations in an instrumented copy and count successful read-only libc open calls. Compare complete plans after normalizing generated temporary paths, audio geometry and frame counts, and exact FFV1 output bytes."
+  }
 }

@@ -64,8 +64,30 @@ fn public_transforms_intervals_cancellation_and_options_are_honored() {
         assert!(media::decode_audio(&source, &cancelled, &options).is_err());
         assert!(!cancelled.exists());
     }
-    let tiny=CopyOptions { max_controlled_bytes:Some(1), ..Default::default() };
-    assert!(media::decode_audio(&source,&cancelled,&tiny).unwrap_err().contains("controlled memory budget exceeded"));
+    let packet_limit = CopyOptions {
+        max_packet_bytes: 1,
+        ..Default::default()
+    };
+    assert_eq!(
+        media::decode_audio(&source, &cancelled, &packet_limit).unwrap_err(),
+        "ADTS packet exceeds budget"
+    );
+    assert!(!cancelled.exists());
+    let transport_memory_limit = CopyOptions {
+        max_controlled_bytes: Some(1),
+        ..Default::default()
+    };
+    assert_eq!(
+        media::decode_audio(&source, &cancelled, &transport_memory_limit).unwrap_err(),
+        "controlled memory budget exceeded: ADTS payload exceeds the 1-byte limit"
+    );
+    assert!(!cancelled.exists());
+    let decoder_limit = CopyOptions {
+        max_controlled_bytes: Some(8192),
+        ..Default::default()
+    };
+    let error = media::decode_audio(&source, &cancelled, &decoder_limit).unwrap_err();
+    assert!(error.contains("controlled memory budget exceeded"), "{error}");
     assert!(!cancelled.exists());
     assert!(media::decode_audio_interval(&source, &cancelled, Some((-1, 1)), &CopyOptions::default()).is_err());
     assert!(!cancelled.exists());

@@ -11,5 +11,16 @@
     "cargo test --test lossless_mp4_overlay_and_pcm_reader_reuse --test y4m_lossless_and_loudness_plan_reuse",
     "python3 scripts/check_improvements_registry.py"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "fixture_recheck": {
+    "before": "A media assertion branch was guarded by exists() for a fixture absent from the checkout.",
+    "fixtures": {
+      "tests/fixtures/video.mp4": "6f9246a6066acabbe71be5419ee390b1767b978c2de80e4434b6f4afbbbf0a05",
+      "tests/fixtures/audio/aac-960-48000.m4a": "a0f49b0e6b15aba84978fb2d020a143e832f549391a527b38855f4cf99a1dfc1"
+    },
+    "command": "cargo test --locked --offline --test suite_core_7 -- --exact lossless_mp4_overlay_and_pcm_reader_reuse::lossless_mp4_plan_overlay_and_pcm_export_reuse_opened_readers",
+    "platform": "macOS arm64",
+    "passed": 1,
+    "failed": 0
+  }
 }

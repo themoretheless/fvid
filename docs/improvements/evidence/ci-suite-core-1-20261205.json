@@ -1,0 +1,165 @@
+{
+  "base": "b02ee99045e869e79a9ea71608ca1c3372d0dc9f",
+  "linux_run": 47394489841,
+  "windows_run": 47394489824,
+  "baseline_failed": 12,
+  "platform": "macOS arm64",
+  "build": "cargo test --locked --offline --test suite_core_1",
+  "selection": "All 12 failed CI tests selected by exact name from the rebuilt test binary",
+  "results": {
+    "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+    "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "FAILED",
+    "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "FAILED",
+    "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "FAILED",
+    "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "FAILED",
+    "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "FAILED",
+    "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+    "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "FAILED",
+    "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "FAILED",
+    "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "FAILED",
+    "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok",
+    "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "FAILED"
+  },
+  "after_trim_admission_fix": {
+    "exit_code": 101,
+    "results": {
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "FAILED",
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "FAILED",
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "FAILED",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "FAILED",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "FAILED",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "FAILED",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "FAILED",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "FAILED"
+    }
+  },
+  "after_aac_source_admission_fix": {
+    "exit_code": 101,
+    "results": {
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "FAILED",
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "FAILED",
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "ok",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "FAILED",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "FAILED",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "FAILED",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "FAILED",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "FAILED"
+    }
+  },
+  "after_adts_and_wave_contract_checks": {
+    "exit_code": 101,
+    "results": {
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "FAILED",
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "FAILED",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "FAILED",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "FAILED",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "ok",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "ok",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "FAILED"
+    }
+  },
+  "after_adts_loudnorm_combined_budget": {
+    "exit_code": 101,
+    "results": {
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "FAILED",
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "FAILED",
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "ok",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "FAILED",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "FAILED",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "ok",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "ok",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok"
+    }
+  },
+  "after_multitrack_index_contract": {
+    "exit_code": 101,
+    "results": {
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "FAILED",
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "FAILED",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "FAILED",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "ok",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "ok",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "ok",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok"
+    }
+  },
+  "after_audio_admission_controls": {
+    "exit_code": 0,
+    "results": {
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "ok",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "ok",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "ok",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "ok",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "ok",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok",
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "ok"
+    }
+  },
+  "final_audio_metadata_admission": {
+    "selection": "mp4_audio_metadata_admission:: --test-threads=4",
+    "passed": 79,
+    "failed": 0
+  },
+  "minimal_build": {
+    "command": "cargo check --locked --offline --no-default-features",
+    "exit_code": 0
+  },
+  "recheck_with_parallel_worktree_changes": {
+    "build": "cargo test --locked --offline --test suite_core_1",
+    "binary_sha256": "ba55db31ba86812a3304ca7e89caaa6e5f73593cc963f4eb9d03454bcd3367c3",
+    "results": {
+      "mp4_audio_metadata_admission::container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_enforced": "ok",
+      "ffv1_v3_configuration::invalid_configuration_crc_parameters_and_states_fail_before_admission": "ok",
+      "mp4_audio_metadata_admission::native_audio_trim_mix_merge_and_source_admission_enforce_zero_limits": "ok",
+      "mp4_audio_metadata_admission::native_pcm_native_media_and_owned_remux_video_bridge_burn_and_xfade_enforce_canonical_option_order": "ok",
+      "mp4_audio_metadata_admission::native_plan_audio_trim_and_decode_entrypoints_enforce_mp4_metadata_and_matroska_packet_index_budgets": "ok",
+      "mp4_audio_metadata_admission::wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets": "ok",
+      "mp4_audio_metadata_admission::multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_packet_working_sets": "ok",
+      "mp4_audio_metadata_admission::adts_wave_metadata_budget_and_container_loudnorm_admission_preserve_metadata_working_set": "ok",
+      "native_wave_audio::multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo": "ok",
+      "native_audio_api::public_transforms_intervals_cancellation_and_options_are_honored": "ok",
+      "native_aac_trim::selected_container_audio_keeps_timing_and_rejects_implicit_track_loss": "ok",
+      "mp4_audio_metadata_admission::audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets": "ok"
+    },
+    "audio_metadata_admission": {
+      "passed": 79,
+      "failed": 0
+    }
+  },
+  "full_local_suite": {
+    "command": "cargo test --locked --offline --test suite_core_1",
+    "binary_sha256": "76cec2fa90cd6a1405f35ffcdd324a32969c45a90e0e0a895087d0a17f90f668",
+    "passed": 550,
+    "failed": 0,
+    "ignored": 0,
+    "duration_seconds": 2465.81,
+    "scope": "Earlier local snapshot, before subsequent parallel worktree changes. The 12 exact failures and 79 audio metadata checks were also rerun on a later binary."
+  }
+}

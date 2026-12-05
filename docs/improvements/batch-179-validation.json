@@ -12,10 +12,16 @@
   ],
   "before": [
     "evidence/batch-179-owned-mp4-impl-before.rs",
-    "evidence/batch-179-tests-before.rs",
     "evidence/batch-179-before.log",
     "evidence/batch-179-acceptance-before.log"
   ],
+  "evidence_recheck": {
+    "missing_historical_snapshot": "evidence/batch-179-tests-before.rs",
+    "baseline_acceptance": "The retained acceptance log reports one failure: qt-v1-wave.mov produced one owned track and two root reader tracks.",
+    "fixed_acceptance": "The retained after log reports four successful QuickTime AAC regressions.",
+    "baseline_log_blob": "e346850d83dd9e4890f0138d5e19a39fd82c9e81",
+    "fixed_log_blob": "1c28f13dbd78206cd36390d450a9d0138fc30834"
+  },
   "checks": [
     {
       "log": "evidence/batch-179-after.log",

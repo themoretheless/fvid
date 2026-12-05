@@ -1,0 +1,48 @@
+{
+  "batch": 655,
+  "ids": [
+    "FVID-1002"
+  ],
+  "status": "accepted",
+  "baseline_revision": "17d7924ae4ae9e378fd8ff7fb328c601c933ee4c",
+  "platform": "macOS arm64",
+  "fixture_sha256": {
+    "tests/fixtures/playback-errors/adts-wave-remux-concat-parity/wave-seg-a.wav": "dee90fc779c008ad025e4d0ea6183ccf4f4c4b6983cfbb1d1f68ebec202cea02",
+    "tests/fixtures/playback-errors/adts-wave-remux-concat-parity/wave-seg-b.wav": "dee90fc779c008ad025e4d0ea6183ccf4f4c4b6983cfbb1d1f68ebec202cea02"
+  },
+  "method": "Count successful read-only libc opens of each WAVE segment during planning and export in separately compiled baseline and fixed binaries. Alternate five runs of each. Compare full plan, copy statistics and all WAVE bytes.",
+  "repeats_per_variant": 5,
+  "runs_passed": 10,
+  "successful_read_opens": {
+    "baseline": {
+      "plan": {
+        "wave-seg-a.wav": 3,
+        "wave-seg-b.wav": 1
+      },
+      "export": {
+        "wave-seg-a.wav": 2,
+        "wave-seg-b.wav": 2
+      }
+    },
+    "current": {
+      "plan": {
+        "wave-seg-a.wav": 2,
+        "wave-seg-b.wav": 1
+      },
+      "export": {
+        "wave-seg-a.wav": 1,
+        "wave-seg-b.wav": 2
+      }
+    }
+  },
+  "matching_plan_stats_and_wave_sha256": "74674cea97e7a66f3cd59308fd11d9e6126fefe5637b5878b659abf6638cfd55",
+  "related_checks": {
+    "configuration": "--locked --offline --no-default-features --features media",
+    "test_sources": [
+      "tests/adts_wave_remux_concat_parity_regressions.rs",
+      "tests/probe_remux_and_concat_handle_reuse.rs"
+    ],
+    "passed": 4,
+    "failed": 0
+  }
+}

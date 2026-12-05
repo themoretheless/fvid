@@ -638,6 +638,18 @@ fn multichannel_identity_preserves_mask_and_known_layouts_fold_to_stereo() {
             }).collect();
             assert_eq!(actual.len(),expected.len());
             for (a,b)in actual.iter().zip(expected) {assert!((a-b).abs()<1e-6);}
+        } else if (channels, mask) == (4, 0) {
+            // No speaker roles are declared. Both outputs receive the mean of all four channels.
+            let stats = export(&source, &mixed, None, 1.0, Some(2), None, None, None, None).unwrap();
+            assert_eq!((stats.channels, stats.sample_frames), (2, 137));
+            assert!(fvid::native_plan::decode_audio(&source, &request).is_ok());
+            let raw = d.0.join("discrete-stereo.f32le");
+            export(&mixed, &raw, None, 1.0, None, None, None, None, None).unwrap();
+            let expected: Vec<f32> = samples.chunks_exact(4).flat_map(|frame| {
+                let mean = frame.iter().sum::<f32>() / 4.0;
+                [mean, mean]
+            }).collect();
+            assert_eq!(values(&raw), expected);
         }else{
             assert!(export(&source,&mixed,None,1.0,Some(2),None,None,None,None).is_err());
             assert!(!mixed.exists());
