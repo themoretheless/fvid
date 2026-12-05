@@ -79,5 +79,49 @@
       "tests/fixtures/playback-errors/wave-ogg-flac-plan/raw-stereo.mp3": "672d4487643cd2c5325b1f64ffbcf669c108d10254b9ef640bb23b91034d8c81"
     },
     "generated_fixture": "tests/probe_remux_and_concat_handle_reuse.rs: synthetic.y4m"
+  },
+  "remux_and_concat_requalification": {
+    "current_revision": "8a67f8c4bda60886365e08b6712d5aff7fc41cbb",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens in each phase, alternating independently compiled binaries. Compare full plans and copy statistics and every byte of generated Matroska files.",
+    "reconstructed_baseline": {
+      "FVID-0962": "On direct MP4 entry points, open separately for the signature, run qualification on a fresh index, then reopen and qualify again for planning or export.",
+      "FVID-0963": "On shared dispatch entry points, close the signature file and reopen for the selected operation. Reopen Matroska again for the planning probe. Leave additional legacy fallback searches outside this comparison.",
+      "FVID-0964": "Close each qualified segment handle, then reopen the segment paths before constructing the ADTS readers."
+    },
+    "successful_read_opens": {
+      "baseline": {
+        "dispatch-mp4-plan": 2,
+        "dispatch-adts-plan": 2,
+        "dispatch-matroska-plan": 3,
+        "dispatch-mp4-export": 2,
+        "dispatch-adts-export": 2,
+        "dispatch-matroska-export": 2,
+        "concat-plan": 4,
+        "concat-export": 4,
+        "direct-mp4-plan": 3,
+        "direct-mp4-export": 3
+      },
+      "current": {
+        "dispatch-mp4-plan": 1,
+        "dispatch-adts-plan": 1,
+        "dispatch-matroska-plan": 1,
+        "dispatch-mp4-export": 1,
+        "dispatch-adts-export": 1,
+        "dispatch-matroska-export": 1,
+        "concat-plan": 2,
+        "concat-export": 2,
+        "direct-mp4-plan": 1,
+        "direct-mp4-export": 1
+      }
+    },
+    "matching_normalized_result_sha256": "0d0c06c8b8bc3f38c49ab85c4048f0c14fe95f5b8d7fe62d1b299f09f064b397",
+    "fixture_sha256": {
+      "tests/fixtures/audio/aac-native-edit.m4a": "2e4d08ae244bfd7950a3c49e04161169de3fc46aa4bda16af766ff87d12b1d2e",
+      "tests/fixtures/audio/aac-mono-44k.aac": "e9108704ac04107647d9e27cb98832dae9f38ef21c9d387530159d669e6c169f",
+      "tests/fixtures/playback-errors/webm-probe-clear.mkv": "7cfaa8d4b115631db9b8eb697be787d7079aef1032ef891432299affccdc2f49"
+    }
   }
 }

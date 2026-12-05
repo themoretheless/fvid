@@ -74,6 +74,16 @@ fn probe_remux_and_concat_reuse_open_file_handles() {
     assert_eq!(stats_concat.segments, 2);
     assert_eq!(stats_concat.packets, stats_adts.packets * 2);
 
+    let direct_plan = fvid_media::owned_mp4_remux::plan_remux(&mp4, &opts).unwrap();
+    assert_eq!(direct_plan.streams[0].codec, "aac");
+    let direct_out = temp_dir.join("direct-mp4.mkv");
+    let direct_stats = fvid_media::owned_mp4_remux::remux(&mp4, &direct_out, &opts).unwrap();
+    assert_eq!(direct_stats.packets, stats_mp4.packets);
+    assert_eq!(
+        std::fs::read(direct_out).unwrap(),
+        std::fs::read(out_mp4_mkv).unwrap()
+    );
+
     let _ = std::fs::remove_dir_all(&temp_dir);
     println!("elapsed_ms={}", start.elapsed().as_millis());
 }
