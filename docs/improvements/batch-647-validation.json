@@ -18,5 +18,31 @@
     "baseline": "Planning refused a valid multitrack MP4 with zero EBML variable integer after treating it as Matroska.",
     "result": "Both planning and export give the supported single-track format diagnostic. Export leaves no destination. Single-track MP4 still exports and the result decodes with the original frame count.",
     "verification": "Focused wave_subtitle_and_burn_handle_reuse test, locked offline with no default features. Before: 1 failed. After: 1 passed."
+  },
+  "container_handle_reuse_requalification": {
+    "current_revision": "1c987793209845de146f4c2a18a480740dda180f",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens in each measured phase. Alternate separately compiled binaries. Compare the complete MP4 plan, export statistics, exported Matroska bytes and FFV1 decoder statistics after normalizing temporary names.",
+    "baseline": "For MP4, close the signature handle before opening the index and call the existing path-based decoder for presentation. For Matroska, close the signature handle and reopen it when constructing the index reader. Keep all other paths identical.",
+    "successful_read_opens": {
+      "FVID-0967": {
+        "operation": "plan and execute subtitle burn on avc-bypass-lossless.mp4",
+        "baseline": 9,
+        "current": 5
+      },
+      "FVID-0968": {
+        "operation": "decode the FFV1 Matroska produced by subtitle burn on subtitle-burn.y4m",
+        "baseline": 4,
+        "current": 3
+      }
+    },
+    "matching_normalized_result_sha256": "47ff577d9ef18b160b3cdd5d426a10b596196947353a796d634cc8b2ebc2e57b",
+    "fixture_sha256": {
+      "avc-bypass-lossless.mp4": "7ab10e2f995dfdcc8b1b246d5b114a8481767e6581cd44bc4064b7bc9db307e8",
+      "subtitle-burn.y4m": "1fd1781e0da2bff8361b05da8abc5b2fad5a918f2afd2c54ca2e423827794b63",
+      "subtitle-burn.srt": "9a5356ad9415658e410c4120b90dd97698f55e9749977d4541631f85ce2bdf1e"
+    }
   }
 }

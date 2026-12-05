@@ -97,6 +97,8 @@ fn wave_remux_subtitle_convert_and_burn_reuse_handles() {
     let burn_stats =
         burn_subtitles(&burn_y4m, &burn_out, &burn_srt, &CopyOptions::default()).unwrap();
     assert_eq!(burn_stats.video_frames, 3);
+    let ffv1 = fvid_media::decode_video(&burn_out).unwrap();
+    assert_eq!(ffv1.video_frames, burn_stats.video_frames);
 
     let mp4 = burn_y4m.with_file_name("avc-bypass-lossless.mp4");
     let mp4_plan = plan_burn_subtitles(&mp4, &burn_srt, &CopyOptions::default()).unwrap();
