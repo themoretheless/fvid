@@ -110,6 +110,18 @@
         "tests/fixtures/playback-errors/aac-device-layout/normal-ten.mp4",
         "tests/fixtures/playback-errors/aac-device-layout/normal-ten.mkv"
       ]
+    },
+    "native_public_api": {
+      "initial_ci": "https://github.com/themoretheless/fvid/actions/runs/47479194742/job/145545823542",
+      "before": "The default-feature public audio test set only a memory cap while asserting the packet-cap diagnostic.",
+      "after": "The public API test independently checks the explicit packet cap, the transport memory cap, and the decoder working-set cap. Each refusal still requires an absent destination.",
+      "local_result": {
+        "test_source": "tests/native_audio_api.rs",
+        "passed": 8,
+        "failed": 0,
+        "external_programs": false
+      },
+      "diagnostic_audit": "Checked all 1467 top-level integration test sources and the package tests for ADTS packet-limit expectations. Framing, loudness, remux, concatenation, and source-inspection assertions retain their existing behavior."
     }
   }
 }
