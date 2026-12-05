@@ -96,6 +96,20 @@
         "An equal packet and memory limit keeps the packet diagnostic.",
         "The existing public planner and interval export regressions pass."
       ]
+    },
+    "spatial_export": {
+      "initial_ci": "https://github.com/themoretheless/fvid/actions/runs/47477946346/job/145541768320",
+      "before": "The AAC spatial export test passed a memory cap and expected the packet diagnostic. The independent explicit packet test passed.",
+      "after": "The memory-only case requires the exact transport memory diagnostic. MP4 and Matroska keep their original assertions and all refusals still require an absent destination.",
+      "focused_tests_passed": [
+        "one_byte_spatial_limit_retains_earlier_container_admission_refusals",
+        "adts_explicit_packet_quota_keeps_its_distinct_diagnostic"
+      ],
+      "fixtures": [
+        "tests/fixtures/playback-errors/aac-height-normal-ten.aac",
+        "tests/fixtures/playback-errors/aac-device-layout/normal-ten.mp4",
+        "tests/fixtures/playback-errors/aac-device-layout/normal-ten.mkv"
+      ]
     }
   }
 }
