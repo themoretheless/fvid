@@ -10,5 +10,38 @@
   "commands": [
     "cargo test --test ogg_flac_mp3_and_export_handle_reuse --test matroska_mp4_g711_descriptor_and_reader_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "adts_prefix_decode_requalification": {
+    "current_revision": "4a48e1c7b5a6f6204623af10ed42288d267aec8e",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Instrument successful prefix negotiation at the common ADTS decoder entry. Compare full plans, export statistics and output WAVE bytes with 64 MiB controlled memory and I=-16 for two-pass loudnorm.",
+    "reconstructed_baseline": {
+      "FVID-0958": "Discard geometry obtained during the unqualified 11025 Hz header preflight so the bounded loudness meter negotiates the same prefix again.",
+      "FVID-0959": "After the two-pass meter plan, query the ADTS source descriptor for the spool budget instead of using the meter result."
+    },
+    "prefix_decode_calls": {
+      "baseline": {
+        "loudness": 2,
+        "sbr-plan": 2,
+        "sbr-export": 2,
+        "lc-plan": 2,
+        "lc-export": 2
+      },
+      "current": {
+        "loudness": 1,
+        "sbr-plan": 1,
+        "sbr-export": 1,
+        "lc-plan": 1,
+        "lc-export": 1
+      }
+    },
+    "matching_result_sha256": "38bda6619fe25a39e669fadbe2097b089392f0f557671862ca077e3983bc8548",
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/adts-loudness-prefix-sbr/sbr-11k-to-22k.aac": "0f7890839d300911cf8759902f8b19f0e0d7373fa55bc0d049925beed7227fa1",
+      "tests/fixtures/audio/aac-stereo.aac": "a7820d4dbd8a1e4d619246a986aa48efcf94856640215db6a5648509bfeb8314"
+    },
+    "regression": "tests/adts_loudness_prefix_sbr_regression.rs"
+  }
 }
