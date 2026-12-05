@@ -90,5 +90,66 @@
     },
     "method": "Five alternating pairs on the same sparse checkout, counting successful read-only libc open calls. Both builds run the same selected-stream trim-plan assertions and emit the complete plans for comparison.",
     "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
+  },
+  "fvid_0993_requalification": {
+    "platform": "macOS arm64",
+    "test": "loudness_plan_reuses_container_inspection",
+    "mode": "locked offline no-default-features",
+    "baseline": "Revert only file-handle reuse in loudness_plan_and_channels_with_options, restoring the path-based inspection.",
+    "identical_plans": true,
+    "functional_runs_passed": 10,
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        }
+      ],
+      "current": [
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        }
+      ]
+    },
+    "current_revision": "6e13ac8da9dd1c6a25b9cc070ef5b1e8f6459042",
+    "fixture_sha256": {
+      "aac-960-48000.m4a": "a0f49b0e6b15aba84978fb2d020a143e832f549391a527b38855f4cf99a1dfc1",
+      "aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs using the same checkout and test harness. Count successful read-only libc open calls; compare full plan debug output.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
   }
 }

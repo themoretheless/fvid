@@ -166,3 +166,21 @@ fn trim_plan_uses_the_detected_aac_container_with_default_memory_options() {
         );
     }
 }
+
+#[test]
+fn loudness_plan_reuses_container_inspection() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+    let options = fvid::media::CopyOptions {
+        streams: vec![0],
+        ..Default::default()
+    };
+    for file in ["aac-960-48000.m4a", "aac-960-48000.mka"] {
+        let source = fixtures.join(file);
+        let plan = fvid::native_plan::loudness_with_options(&source, &options, None)
+            .unwrap_or_else(|err| panic!("{file}: {err}"));
+        assert_eq!(plan.command, "loudness", "{file}");
+        assert_eq!(plan.streams.len(), 1, "{file}");
+        assert_eq!(plan.streams[0].index, 0, "{file}");
+        assert_eq!(plan.streams[0].codec, "aac", "{file}");
+    }
+}
