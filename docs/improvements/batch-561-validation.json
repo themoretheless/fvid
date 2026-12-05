@@ -61,5 +61,54 @@
     "Below-nanosecond intervals explicitly unsupported",
     "wasm and Windows GNU compile only; no runtime/hardware claim",
     "Remote Windows MSVC resource repair awaits CI"
-  ]
+  ],
+  "exact_export_follow_up": {
+    "baseline_revision": "0be0970322c3c3e0e888767be00d4498a3d21b07",
+    "baseline_failing_jobs": [
+      "https://github.com/themoretheless/fvid/actions/runs/47458607684/job/145478241394",
+      "https://github.com/themoretheless/fvid/actions/runs/47458607639/job/145478241460"
+    ],
+    "fixture": "tests/fixtures/playback-errors/shared-edit-fractional.mp4",
+    "fixture_sha256": "fac233b3ad2890ec0227284e8ddb888144f32ebdc377cd89b075e0dcb2b9285f",
+    "movie_timescale": 1000,
+    "media_timescale": 15360,
+    "before_export_windows_ns": [
+      [
+        0,
+        26627604
+      ],
+      [
+        26627604,
+        14388021
+      ],
+      [
+        41015625,
+        1041666
+      ]
+    ],
+    "after_export_windows_ns": [
+      [
+        0,
+        26627604
+      ],
+      [
+        26627604,
+        14372396
+      ],
+      [
+        41000000,
+        1000000
+      ]
+    ],
+    "local_cli_duration_us": {
+      "before": 42057,
+      "after": 42000
+    },
+    "local_configuration": "--locked --offline --no-default-features --features media with no external programs on PATH",
+    "passed_tests": {
+      "native_mp4_pipeline.rs": 4,
+      "mp4_owned_fragment_parity.rs signed-offset control": 1
+    },
+    "counting": "Follow-up to FVID-0550. No additional accepted ID."
+  }
 }

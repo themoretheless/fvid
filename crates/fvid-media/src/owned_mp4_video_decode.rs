@@ -152,13 +152,18 @@ pub(crate) fn decode_presented_from_reader<R: std::io::Read + std::io::Seek>(
     }
     let rotation = track.rotation;
     let edit_clock = track.resolved_edit_clock(reader.movie_timescale()).map_err(|e| e.to_string())?;
-    let edits = match crate::owned_video_timeline::map_edits(
+    let edit_scale = edit_clock.timescale;
+    // Preserve the resolved open edit without repeating its sample-index scan.
+    let open_edit = track
+        .has_open_edit()
+        .then(|| edit_clock.edits()[0].clone());
+    match crate::owned_video_timeline::map_edits(
         edit_clock.edits().iter()
             .map(|edit| (edit.duration, edit.media_time)),
         track.timescale,
         edit_clock.timescale,
     ) {
-        Ok(value) => value,
+        Ok(_) => (),
         Err(Error::Unsupported(_)) => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
@@ -659,22 +664,21 @@ pub(crate) fn decode_presented_from_reader<R: std::io::Read + std::io::Seek>(
         }
     }
     normalize_presentations(&mut frames)?;
-    if edits.is_empty() {
+    let raw_edits = open_edit
+        .as_ref()
+        .map_or(reader.tracks()[index].edits.as_slice(), std::slice::from_ref);
+    if raw_edits.is_empty() {
         for frame in &frames {
-            if frame
+            let end = frame
                 .pts
                 .checked_add(frame.duration)
-                .ok_or("video timestamp overflow")?
-                > 0
-            {
+                .ok_or("video timestamp overflow")?;
+            if end > 0 {
                 emit(
                     frame,
-                    frame.pts.max(0),
-                    frame
-                        .pts
-                        .checked_add(frame.duration)
-                        .ok_or("video timestamp overflow")?,
-                    scale,
+                    i128::from(frame.pts.max(0)),
+                    i128::from(end),
+                    u64::from(scale),
                     &mut spool,
                     &mut pixels,
                     &mut visit,
@@ -683,42 +687,36 @@ pub(crate) fn decode_presented_from_reader<R: std::io::Read + std::io::Seek>(
             }
         }
     } else {
-        for edit in &edits {
+        // Keep movie and track times exact until writing the nanosecond
+        // endpoints. Rounding each edit to track ticks shifts later pictures.
+        let track_tick = i128::from(edit_scale);
+        let movie_tick = i128::from(scale);
+        let common_scale = u64::from(scale) * u64::from(edit_scale);
+        let mut movie_start = 0i128;
+        for edit in raw_edits.iter().skip_while(|edit| edit.media_time < 0) {
+            let duration = i128::from(edit.duration) * movie_tick;
+            let media_start = i128::from(edit.media_time) * track_tick;
+            let media_end = media_start + duration;
             // Normalization validated every endpoint and made ends monotone.
-            let first =
-                frames.partition_point(|frame| frame.pts + frame.duration <= edit.media_start);
+            let first = frames.partition_point(|frame| frame.pts + frame.duration <= edit.media_time);
             for frame in &frames[first..] {
-                if frame.pts >= edit.media_end {
+                let start = i128::from(frame.pts) * track_tick;
+                if start >= media_end {
                     break;
                 }
-                if crate::owned_video_timeline::appearances(
-                    std::slice::from_ref(edit),
-                    frame.pts,
-                    frame.duration,
-                )
-                .map_err(|e| e.to_string())?
-                    != 0
-                {
-                    let start = frame.pts.max(edit.media_start);
-                    let end = (frame.pts + frame.duration).min(edit.media_end);
-                    let mapped = edit
-                        .movie_start
-                        .checked_add(start - edit.media_start)
-                        .ok_or("movie timestamp overflow")?;
-                    emit(
-                        frame,
-                        mapped,
-                        mapped
-                            .checked_add(end - start)
-                            .ok_or("movie timestamp overflow")?,
-                        scale,
-                        &mut spool,
-                        &mut pixels,
-                        &mut visit,
-                        &mut stats,
-                    )?;
-                }
+                let end = i128::from(frame.pts + frame.duration) * track_tick;
+                emit(
+                    frame,
+                    movie_start + start.max(media_start) - media_start,
+                    movie_start + end.min(media_end) - media_start,
+                    common_scale,
+                    &mut spool,
+                    &mut pixels,
+                    &mut visit,
+                    &mut stats,
+                )?;
             }
+            movie_start += duration;
         }
     }
     if stats.video_frames == 0 {
@@ -1427,9 +1425,9 @@ fn rotate_packed(
 }
 fn emit(
     frame: &FrameMetadata,
-    start: i64,
-    end: i64,
-    scale: u32,
+    start: i128,
+    end: i128,
+    scale: u64,
     spool: &mut Option<crate::owned_reverse::Reverse>,
     pixels: &mut Vec<u8>,
     visit: &mut Option<&mut Visitor<'_>>,
@@ -1440,8 +1438,8 @@ fn emit(
         if scale == 0 || start < 0 || end <= start {
             return Err("invalid MP4 presentation interval".into());
         }
-        let ns = |ticks: i64| {
-            u64::try_from(i128::from(ticks) * 1_000_000_000 / i128::from(scale))
+        let ns = |ticks: i128| {
+            u64::try_from(ticks * 1_000_000_000 / i128::from(scale))
                 .map_err(|_| "MP4 timestamp exceeds nanosecond range".to_string())
         };
         let start = ns(start)?;
