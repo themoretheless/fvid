@@ -16,9 +16,15 @@
   },
   "fixtures": [
     "tests/fixtures/playback-errors/lossless-plan/source-8x4.y4m",
-    "tests/fixtures/playback-errors/subtitle-controls/cues.srt"
+    "tests/fixtures/playback-errors/y4m-xfade-subburn-budget-parity/cues.srt"
   ],
   "tests": [
     "tests/lossless_plan_regressions.rs"
-  ]
+  ],
+  "fixture_recheck": {
+    "command": "cargo test --locked --offline --test suite_core_2 -- --exact lossless_plan_regressions::cli_overlay_matroska_routing_crop_lossless_plan_diagnostic_and_mkv_destination_validation",
+    "platform": "macOS arm64",
+    "passed": 1,
+    "failed": 0
+  }
 }

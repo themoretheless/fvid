@@ -11,39 +11,6 @@
   "regressions": [
     "tests/video_reader_regressions.rs"
   ],
-  "before": [
-    "evidence/batch-192-webm-before.rs",
-    "evidence/batch-192-native-before.rs",
-    "evidence/batch-192-tests-before.rs",
-    "evidence/batch-192-before.log",
-    "evidence/batch-192-acceptance-before.log"
-  ],
-  "checks": [
-    {
-      "log": "evidence/batch-192-after.log",
-      "passed": 2
-    },
-    {
-      "log": "evidence/batch-192-related-after.log",
-      "passed": 13
-    },
-    {
-      "log": "evidence/batch-192-playback-units.log",
-      "passed": 44
-    },
-    {
-      "log": "evidence/batch-192-core.log",
-      "passed": 359
-    },
-    {
-      "log": "evidence/batch-192-player-build.log",
-      "exit_code": 0
-    },
-    {
-      "log": "evidence/batch-192-fixtures-after.log",
-      "passed": 2
-    }
-  ],
   "source_hashes": {
     "/Users/themoretheless/Documents/Sources/fvid/src/playback/video/webm.rs": "52f142f3926b7f937334a329e5c8d4d3b43a9d65f6e1e8dd6648b8501285b0d1",
     "/Users/themoretheless/Documents/Sources/fvid/src/playback/video/native.rs": "acf739615951cc8174111f321900c31062d670311142f8417ee445ad9d57b453",
@@ -57,5 +24,78 @@
     "2 focused integration tests, 13 related Matroska/AVC/HEVC integration tests, 44 playback unit tests, 359 minimal-configuration (--no-default-features) tests, offline fixture unittest (2 tests), and full player binary build pass.",
     "ISO/IEC 14496-15 hev1/in-band HEVC parameter set delivery and Matroska V_MPEGH/ISO/HEVC / V_MPEG4/ISO/AVC reorder queue memory bounds govern these checks. All fixtures are pure synthetic offline files requiring neither FFmpeg nor network access."
   ],
-  "counting": "One playback video reader reorder-queue memory accounting, deferred in-band Matroska HEVC parameter handling, and pre-first-frame MP4 PTS reporting fix across src/playback/video/webm.rs and src/playback/video/native.rs (FVID-0199). No extra IDs for individual fixture cases."
+  "counting": "One playback video reader reorder-queue memory accounting, deferred in-band Matroska HEVC parameter handling, and pre-first-frame MP4 PTS reporting fix across src/playback/video/webm.rs and src/playback/video/native.rs (FVID-0199). No extra IDs for individual fixture cases.",
+  "recheck_20261205": {
+    "platform": "macOS arm64",
+    "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_6 -- video_reader_regressions::",
+    "passed": 3,
+    "failed": 0,
+    "tests": [
+      "video_reader_regressions::matroska_inband_hevc_opens_before_parameter_sets_arrive",
+      "video_reader_regressions::mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind",
+      "video_reader_regressions::matroska_reordered_packed_frames_enforce_queue_budget"
+    ]
+  },
+  "unavailable_historical_artifacts": {
+    "before": [
+      "evidence/batch-192-webm-before.rs",
+      "evidence/batch-192-native-before.rs",
+      "evidence/batch-192-tests-before.rs",
+      "evidence/batch-192-before.log",
+      "evidence/batch-192-acceptance-before.log"
+    ],
+    "checks": [
+      {
+        "log": "evidence/batch-192-after.log",
+        "passed": 2
+      },
+      {
+        "log": "evidence/batch-192-related-after.log",
+        "passed": 13
+      },
+      {
+        "log": "evidence/batch-192-playback-units.log",
+        "passed": 44
+      },
+      {
+        "log": "evidence/batch-192-core.log",
+        "passed": 359
+      },
+      {
+        "log": "evidence/batch-192-player-build.log",
+        "exit_code": 0
+      },
+      {
+        "log": "evidence/batch-192-fixtures-after.log",
+        "passed": 2
+      }
+    ]
+  },
+  "before": [
+    "evidence/batch-192-baseline-reproduction-20261205.log"
+  ],
+  "baseline_reproduction_20261205": {
+    "baseline_revision": "aca810ca163672e3b4f96fcedde0fc6122c6a3a6",
+    "fixture_and_original_test_revision": "e7dd7e0098a4ebfa08ec07a130e479e8963b2c7f",
+    "test_revision_note": "Original assertions preserved. Split the queue-budget and HEVC assertions into separate tests so the first failure cannot mask the second.",
+    "command": "cargo test --locked --offline --no-default-features --features player --test video_reader_regressions",
+    "platform": "macOS arm64",
+    "exit_code": 101,
+    "failed": 3,
+    "passed": 0,
+    "log_sha256": "cd03e27b74798ddbdec27e7f62673d21cd018ca43b97bffd7e3fceae8d0fe032"
+  },
+  "checks": [
+    {
+      "platform": "macOS arm64",
+      "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_6 -- video_reader_regressions::",
+      "passed": 3,
+      "failed": 0,
+      "tests": [
+        "video_reader_regressions::matroska_inband_hevc_opens_before_parameter_sets_arrive",
+        "video_reader_regressions::mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind",
+        "video_reader_regressions::matroska_reordered_packed_frames_enforce_queue_budget"
+      ]
+    }
+  ]
 }

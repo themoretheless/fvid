@@ -1639,7 +1639,8 @@ fn cli_overlay_matroska_routing_crop_lossless_plan_diagnostic_and_mkv_destinatio
     )
     .unwrap();
     let source_srt = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/playback-errors/subtitle-controls/cues.srt");
+        .join("tests/fixtures/playback-errors/y4m-xfade-subburn-budget-parity/cues.srt");
+    assert!(source_srt.is_file(), "subtitle test fixture is missing");
     let fg_y4m = temp.join("fg-2x2.y4m");
     let mut fg_bytes = b"YUV4MPEG2 W2 H2 F25:1 Ip A1:1 C420\n".to_vec();
     for y in [32u8, 200u8] {

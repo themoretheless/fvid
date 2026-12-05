@@ -12,7 +12,7 @@
     "related_after": "docs/improvements/evidence/batch-293-related-after.txt"
   },
   "fixtures": [
-    "tests/fixtures/playback-errors/remux-concat-controls/adts-3pkt-valid.aac",
+    "tests/fixtures/playback-errors/remux-concat-controls/adts-mono-48k.aac",
     "tests/fixtures/playback-errors/remux-concat-controls/pcm-48k-a.wav"
   ],
   "tests": [

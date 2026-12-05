@@ -8,8 +8,8 @@
   "fixture_unittest": "scripts/test_ogg_framing_track_regressions.py",
   "fixture_directory": "tests/fixtures/playback-errors/ogg-framing-track",
   "pre_fix_evidence": {
-    "reproduction_log": "/Users/themoretheless/.gemini/antigravity/brain/c1982554-571b-4788-9044-f7522d05528e/scratch/snapshots/batch-185/pre-fix-reproduction.log",
-    "acceptance_failure_log": "/Users/themoretheless/.gemini/antigravity/brain/c1982554-571b-4788-9044-f7522d05528e/scratch/snapshots/batch-185/pre-fix-acceptance.log"
+    "reproduction_log": "docs/improvements/evidence/batch-185-pre-fix-reproduction.log",
+    "acceptance_failure_log": "docs/improvements/evidence/batch-185-pre-fix-acceptance.log"
   },
   "gates": {
     "focused_regression": {
@@ -41,5 +41,24 @@
       "command": "cargo build --bin fvid",
       "status": "ok"
     }
+  },
+  "recovered_pre_fix_evidence": {
+    "source": "Original local test logs from test-harness launch, with compiler warnings and trailing blank lines omitted.",
+    "records": {
+      "reproduction_log": {
+        "original_sha256": "cfa0f6d96ca789deec23be71c56cd313b8fe9f5ceea936685639455229d5920c",
+        "excerpt_sha256": "ff122d2f7e664220c237dd3feb5a775d051f92e146edd28e97d9b13018bdc7f7"
+      },
+      "acceptance_failure_log": {
+        "original_sha256": "14857bbd9371e5c1f1f56cde0c5e6038e40559ae00a24d8df08570abee717e49",
+        "excerpt_sha256": "a173af34173cc7ec4b3fe9da56e915dfe21c17cf97010a8214e6a9367a23bf4b"
+      }
+    }
+  },
+  "recheck_20261205": {
+    "platform": "macOS arm64",
+    "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_1 -- --exact ogg_framing_track::reproduction_reserved_flags_spurious_continuations_and_unended_vorbis_links ogg_framing_track::acceptance_ogg_framing_vorbis_chain_eos_and_opus_track_index",
+    "passed": 2,
+    "failed": 0
   }
 }

@@ -13,8 +13,8 @@
     "related_after": "docs/improvements/evidence/batch-297-related-after.txt"
   },
   "fixtures": [
-    "tests/fixtures/playback-errors/remux-concat-controls/video-companion-8x8.y4m",
-    "tests/fixtures/playback-errors/remux-concat-controls/matroska-flac.mka"
+    "tests/fixtures/playback-errors/remux-concat-controls/video.mkv",
+    "tests/fixtures/playback-errors/remux-concat-controls/matroska-flac-48k.mka"
   ],
   "tests": [
     "tests/remux_concat_controls_regressions.rs"
