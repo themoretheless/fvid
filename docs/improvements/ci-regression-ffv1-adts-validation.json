@@ -1,0 +1,59 @@
+{
+  "status": "focused verification passed",
+  "registry_count_delta": 0,
+  "baseline_revision": "5dfb67480bce9f963afdb3a2536f03b37a901b53",
+  "prior_ci": [
+    "https://github.com/themoretheless/fvid/actions/runs/47458607639/job/145478241460",
+    "https://github.com/themoretheless/fvid/actions/runs/47458607684/job/145478241394"
+  ],
+  "reference_implementation": [
+    "https://github.com/FFmpeg/FFmpeg/blob/181907dd2668dafb5133d23f6431b0f05b4f12e3/libavcodec/ffv1dec.c",
+    "https://github.com/FFmpeg/FFmpeg/blob/181907dd2668dafb5133d23f6431b0f05b4f12e3/libavcodec/ffv1.c"
+  ],
+  "ffv1": {
+    "cause": "A growing range context bank in a nonkeyframe was filled with configured keyframe probabilities. It must be recreated with zero probabilities; retained banks and keyframe initialization are separate.",
+    "before": {
+      "ffv1-v3-alpha-gray-8-coder1-1.packet": "truncated FFV1 range payload",
+      "ffv1-v3-switch-coder1-depth8-rgb0-3.packet": "truncated FFV1 range payload"
+    },
+    "after": {
+      "gray_alpha": {
+        "frames": 2,
+        "comparison": "decoded color and alpha bytes equal independent references"
+      },
+      "quantizer_switch": {
+        "frames": 7,
+        "comparison": "decoded color bytes equal independent references for every frame"
+      }
+    },
+    "method": "Standalone Rust harness compiled the repository decoder implementation, shared error definitions and default range transition table. Fixture blobs were checked against Git object hashes before execution. No external codec was invoked.",
+    "integrations": [
+      "cargo test --locked --test suite_core_2 ffv1_alpha::",
+      "cargo test --locked --test suite_core_2 ffv1_v3_quantizer_switches::"
+    ],
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1-0.alpha": "bc08bf2ab18f9ca0002bac4a4d305609cd0d2f7246a52314cb05d0a5e6491437",
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1-0.color": "e58bb3595320800147833c80fa82ebc4b248ba832fd7c086b3878b5019dd1be9",
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1-0.packet": "2ac88758e45afc8912fd236b9a83a0e0e1b6eb6cc38de4b1600db1cf7e7d45ab",
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1-1.alpha": "152fafdfb4d48de4b4f008b383a3ad21cb3e8f0898c3cefc25cffb4a93f30780",
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1-1.color": "be5978d38ce06442e05196b462c59d6bc7a9ed0cd08e9181d0a78eb19b3b0408",
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1-1.packet": "3f91cd3d9d5c307669a8413fe6df7bfb4fb8aa0378444d1af8f998ab176b4744",
+      "tests/fixtures/playback-errors/ffv1-v3-alpha-gray-8-coder1.config": "92e5cd1fdc687298f53e9a44c4d148e8716db0c41e60deaa5ff1580c47bf18b6",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-0.packet": "f5b4c77943ad94645a2e6d78986217ffcf80d3b68c0a63008abff8e76deeb904",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-0.samples": "259fe1cc0caece822775e5704448bf9e0c1c796cb601b25396ee0448a376fca4",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-1.packet": "e4157ed7a3f093938ab2f64de16ada1b2118292acade7c3603639b309cd5f189",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-1.samples": "1dfe5d6276ebb67da7ab97dc0b87227b0cdc129ae626ea4bea4c1d211374580f",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-2.packet": "f3a8189cc386a13367e10ee6a8264bb9347f5d5599e88859a0d92391cf2721e8",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-2.samples": "bc420606d2968957440c213668d4061eb14417f642da71c6b41d1db52cc169ba",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-3.packet": "e86c6988c074b59db9fdbd754130823acafa4160ca57e10f9978fc3b379d8d0b",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-3.samples": "fcd2127a3b36bc6c39dd6d78acf7d63151132f412e601da157bda1f0b1a51155",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-4.packet": "11e083efa43ce152b5a04de2934cd313b6e829b7bcddca5aae77da203042ecf5",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-4.samples": "fcd2127a3b36bc6c39dd6d78acf7d63151132f412e601da157bda1f0b1a51155",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-5.packet": "e815fb07675d33217e1ff3b1936439187e50085eff0b00cd22bf613f97172dbd",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-5.samples": "fcd2127a3b36bc6c39dd6d78acf7d63151132f412e601da157bda1f0b1a51155",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-6.packet": "3b19d875e75abf0ba05a8927165d274a2095fc751be35bbb089534beaf0e3c6a",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0-6.samples": "33e96de2f0df1ad843bf3d8e62f93de257b6d9f1ae6d6e13ffe6f8c0ff9231b8",
+      "tests/fixtures/playback-errors/ffv1-v3-switch-coder1-depth8-rgb0.config": "4e5ae81befc0c9a063990ab3042d5d04be54dd42fc8e1c09e4a41007de2f4d47"
+    }
+  }
+}
