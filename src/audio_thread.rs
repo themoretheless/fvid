@@ -273,11 +273,16 @@ impl Drop for AudioPlayback {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Stop);
         if let Some(thread) = self.thread.take() {
-            while !thread.is_finished() {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while !thread.is_finished() && std::time::Instant::now() < deadline {
                 while self.events.try_recv().is_ok() {}
                 thread::sleep(Duration::from_micros(200));
             }
-            let _ = thread.join();
+            if thread.is_finished() {
+                let _ = thread.join();
+            }
+            // A worker stuck in a read from a stalled source is detached; it
+            // will release its file/device when the read returns.
         }
     }
 }

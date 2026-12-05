@@ -102,8 +102,8 @@ impl Server {
     }
 }
 impl ServerHandler for Server {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("fvid", env!("CARGO_PKG_VERSION")))
             .with_instructions("Fvid edits local media within its configured root. Outputs must be new files. Native codecs run on CPU; GPU processing is exposed by fvid_process_y4m. Lossless guarantees apply only to documented operations. Concurrent operations are bounded by the server jobs setting; excess calls return busy. Cancellation does not stop an already running native codec. File paths refer to the server host.")
     }

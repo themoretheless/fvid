@@ -62,7 +62,7 @@ fn main() {
     }
 
 }
-'''.replace("FRAME", str(ROOT / "crates/fvid-media/src/owned_frame.rs")).replace("ENCODER", str(ROOT / "crates/fvid-media/src/owned_ffv1_encoder_impl.rs"))
+'''.replace("FRAME", str(ROOT / "crates/fvid-media/src/owned_frame.rs")).replace("ENCODER", str(ROOT / "crates/fvid-media/src/owned_ffv1_encoder.rs"))
         source, binary = temp / "generate.rs", temp / "generate"
         source.write_text(code)
         subprocess.run(["rustc", "--edition=2024", str(source), "-o", str(binary)], check=True)

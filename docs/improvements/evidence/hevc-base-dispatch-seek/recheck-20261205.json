@@ -1,0 +1,38 @@
+{
+  "commit": "b02ee99045e869e79a9ea71608ca1c3372d0dc9f",
+  "platform": "macOS arm64",
+  "forced_software_decode": false,
+  "tests": [
+    {
+      "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_7 -- hevc_base_dispatch_seek",
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_3 -- matroska_parameter_seek",
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_1 -- hevc_matroska_layered",
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "command": "cargo test --locked --offline --no-default-features --features player --lib start_bound_presents_the_new_cvs_without_decoding_damaged_old_pictures",
+      "passed": 1,
+      "failed": 0
+    }
+  ],
+  "recheck_with_parallel_worktree_changes": {
+    "same_commands_as_tests": true,
+    "passed_per_command": [
+      6,
+      6,
+      2,
+      1
+    ],
+    "passed": 15,
+    "failed": 0
+  }
+}

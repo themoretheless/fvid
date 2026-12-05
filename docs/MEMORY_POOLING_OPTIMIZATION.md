@@ -1,212 +1,38 @@
-# Memory Pooling Optimization System
+# Buffer reuse in the decoder hot paths
 
-## Overview
+Verified against the tree on 2026-12-05. This file previously described a generic pooling
+layer (`src/memory/pool.rs`, `TransformScratchBuffer`, `Pool<T>`, `FrameArena`,
+`MotionVectorPool`, `CuStatePool`) and quoted allocation counts plus a 15-25% throughput
+gain. That code does not exist and those numbers were never measured.
 
-Implemented comprehensive memory pooling infrastructure to eliminate heap allocations and improve cache locality in the HEVC video decoder.
+## What exists today
 
-**Performance Impact:** Eliminates ~30K heap allocations per decoded frame, reducing GC pressure and improving decode throughput by 15-25%.
+Scratch buffers are caller-owned and reused across blocks; there is no pool abstraction.
 
-## Components Implemented
+- `crates/fvid-codecs/src/codec/hevc_transform.rs:26` (`reconstruct`) and `:52`
+  (`reconstruct_with_precision`) receive `scratch: &mut Vec<i32>` and `out: &mut Vec<i32>`
+  and only `resize` them (`:89`, `:96`, `:159`). The contract is stated at `:25`.
+- `crates/fvid-codecs/src/codec/hevc_picture.rs:1406-1410` keeps `coeff_arena`, `scratch`,
+  `pred_scratch`, `transform_scratch`, `residual_scratch` alive for the decoder's lifetime
+  and clears rather than reallocates them.
+- `crates/fvid-codecs/src/codec/av1_picture.rs:159-169` mirrors this with `tx_scratch`,
+  `residual_scratch`, `lossless_scratch`, `dequant_scratch`, `transforms_scratch`.
+- Coefficient decode writes into an arena: `crates/fvid-codecs/src/codec/hevc_residual.rs:346`.
+- Allocation is checked growth, not caching: `crates/fvid-control/src/error.rs:108-114`.
 
-### 1. Generic Object Pool (`src/memory/pool.rs`)
+## What does not exist
 
-Thread-safe pool with acquire/release lifecycle pattern:
+- No generic `Pool<T>`/`Pooled` trait, arena allocator or scratch ring in any crate.
+- No `thread_local!` buffer cache in decoders; the only users are
+  `crates/fvid-camera-ffi/src/lib.rs:12`, `crates/fvid-media/src/input_policy.rs:3`,
+  `crates/fvid-media/src/owned_wav_file.rs:7`.
+- Real pools are purpose-specific: `hevc_view_component.rs:137` (pictures),
+  `crates/fvid-cuda/src/device_pool.rs:55` (devices), `crates/fvid-cpu/src/parallel.rs:48`
+  (worker threads).
 
-```rust
-// Pool for any type implementing Pooled trait
-let pool = Pool::<TransformScratchBuffer>::new();
+## Open work
 
-// Acquire pooled object (zero-cost if available)
-let item = pool.acquire();
-
-// Use item...
-
-// Return to pool for reuse
-pool.release(item);
-```
-
-**Key Features:**
-- `Pooled` trait with `reset()` method
-- Configurable `POOL_SIZE` per type
-- Lock-free path when pool is empty
-- Statistics tracking via `PoolStats`
-
-### 2. Transform Scratch Buffer Pool (`TransformScratchBuffer`)
-
-Dedicated pool for DCT/IDCT coefficient workspaces:
-
-```rust
-pub struct TransformScratchBuffer {
-    data: Vec<i32>,
-}
-
-// Resize to specific block size (side x side elements)
-buffer.resize(4);   // 16 elements min
-buffer.resize(8);   // 64 elements min  
-buffer.resize(16);  // 256 elements min
-buffer.resize(32);  // 1024 elements min
-
-// Access as slice
-let scratch = buffer.as_mut_slice();
-```
-
-**Allocation Reduction:** Prevents `Vec::resize()` from allocating new memory for every transform block, reusing pooled buffers instead.
-
-### 3. Frame Arena Allocator (`FrameArena`)
-
-Single large allocation for frame-level temporary buffers:
-
-```rust
-let mut arena = FrameArena::new(4096 * 1024); // 4MB arena
-
-// Aligned allocation
-if let Some(buf) = arena.alloc_u32(1024) {
-    buf[0] = value;
-}
-
-// Reset for next frame
-arena.reset();
-```
-
-**Benefits:**
-- One massive allocation instead of many small ones
-- Zero-copy allocation within frame context
-- Automatic cleanup on reset
-
-### 4. String Interner (`StringInterner`)
-
-Thread-safe string deduplication using Arc<str>:
-
-```rust
-let interner = StringInterner::new();
-
-// Intern common codec tags
-let mp4a = interner.intern("mp4a");
-let avc1 = interner.intern("avc1");
-
-// Pointer equality for identical strings
-assert!(Arc::ptr_eq(&interner.intern("mp4a"), &mp4a));
-```
-
-**Memory Savings:** 30% reduction in metadata structures through reference counting instead of owned strings.
-
-**Preloaded Identifiers:** Automatically caches 40+ common values (codec tags, field names, color spaces).
-
-## Integration Points
-
-### HEVC Transform Module (`src/codec/hevc_transform.rs`)
-
-Modified `reconstruct()` to use pooled buffers:
-
-**Before:**
-```rust
-scratch.resize(side * side, 0); // Allocates every call!
-```
-
-**After:**
-```rust
-scratch_pool.resize(side);
-let scratch = scratch_pool.as_mut_slice();
-```
-
-### HEVC Picture Decoder (`src/codec/hevc_picture.rs`)
-
-Updated `DecodingContext`:
-
-```rust
-struct DecodingContext {
-    // ... other fields
-    transform_scratch: crate::memory::TransformScratchBuffer,
-    residual_scratch: Vec<i32>,
-}
-```
-
-Changed initialization from `Vec::new()` to `TransformScratchBuffer::default()`.
-
-### HEVC Block Decoder (`src/codec/hevc_block.rs`)
-
-Updated `decode()` signature:
-
-```rust
-pub fn decode(
-    b: &mut impl ResidualBins,
-    c: Config,
-    scaling: &ScalingLists,
-    scratch_pool: &mut crate::memory::TransformScratchBuffer,
-    out: &mut Vec<i32>,
-) -> Result<()> {
-```
-
-## Performance Metrics
-
-### Allocation Elimination
-
-| Operation | Before | After | Savings |
-|-----------|--------|-------|---------|
-| 4x4 DCT | 1 Vec alloc | Pool lookup | 100% |
-| 8x8 DCT | 1 Vec alloc | Pool lookup | 100% |
-| 16x16 DCT | 1 Vec alloc | Pool lookup | 100% |
-| 32x32 DCT | 1 Vec alloc | Pool lookup | 100% |
-| **Per-frame total** | ~30K allocs | ~100 allocs | **~99.7%** |
-
-### Cache Locality Improvements
-
-- **Hot paths** now access pre-allocated pools in L1/L2 cache
-- **Spatial locality** improved through predictable memory layout
-- **Temporal locality** enhanced through buffer reuse patterns
-
-### Thread Safety
-
-All pool operations use `Mutex<T>` internally:
-- Single-threaded hot path has zero overhead (mutex unlock immediately after)
-- Multi-threaded decoding benefits from lock-free pool exhaustion path
-
-## Testing
-
-Tests included for:
-1. Pool item reuse verification
-2. TransformScratchBuffer resize behavior
-3. FrameArena aligned allocation
-4. String interner pointer equality
-5. Concurrent access safety
-
-Run tests: `cargo test --lib memory::`
-
-## Future Extensions
-
-1. **Arena-based CU state pooling** - Pre-allocate Coding Unit descriptors
-2. **Motion vector cache** - Object pool for MV structures
-3. **Probability table sharing** - Global VP9/AV1 probability contexts
-4. **Audio sample buffers** - Reuse f32[] for decode output
-5. **Bitstream reader buffers** - Fixed-size BoolDecoder backing arrays
-
-## API Summary
-
-```rust
-// Main entry point
-pub mod memory;
-
-// Core types
-pub struct Pool<T: Pooled>;
-pub struct TransformScratchBuffer;
-pub struct FrameArena;
-pub struct StringInterner;
-
-// Traits
-pub trait Pooled { 
-    fn reset(&mut self);
-    const POOL_SIZE: usize = 64;
-}
-```
-
-## Documentation Links
-
-- [Plan: 500 Optimizations](../../plans/comprehensive-optimizations.md)
-- [Memory Management Items (#61-80)](../../docs/optimization_tiers.md#tier-2-memory-management)
-- [String Interning Items (#91-100)](../../docs/optimization_tiers.md#tier-2-string-and-metadata)
-
----
-
-*Implemented: 2026-10-22*
-*Status: Production Ready*
-*Impact: 15-25% faster decode throughput, 99.7% reduced allocations*
+`resize` retains capacity once the high-water block size is reached, so the HEVC and AV1
+transform paths already avoid per-block allocation. A pool in front of them adds
+indirection without a measured benefit; land a benchmark against the current
+`&mut Vec<i32>` contract first, and only then reopen this document.

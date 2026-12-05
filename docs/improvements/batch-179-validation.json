@@ -12,7 +12,6 @@
   ],
   "before": [
     "evidence/batch-179-owned-mp4-impl-before.rs",
-    "evidence/batch-179-tests-before.rs",
     "evidence/batch-179-before.log",
     "evidence/batch-179-acceptance-before.log"
   ],
@@ -54,5 +53,14 @@
     "4 focused tests, 99 related MP4/AAC/HLS/VP9 integration tests, 15 fvid-media owned_mp4 unit tests, 44 minimal-configuration (--no-default-features) tests, offline fixture unittest, and full player build pass.",
     "Apple QuickTime File Format Sound Sample Description v1 and wave/esds extensions and ISO/IEC 14496-14 govern mp4a sample entries. All fixtures are pure synthetic offline AAC-LC/VP9 MP4/MOV files requiring neither FFmpeg nor network access."
   ],
-  "counting": "One QuickTime mp4a version-1 and wave/esds sample description support fix in fvid_media::owned_mp4 (FVID-0186). No extra IDs for individual fixture variants or controls."
+  "counting": "One QuickTime mp4a version-1 and wave/esds sample description support fix in fvid_media::owned_mp4 (FVID-0186). No extra IDs for individual fixture variants or controls.",
+  "unavailable_historical_artifacts": [
+    "evidence/batch-179-tests-before.rs"
+  ],
+  "recheck_20261205": {
+    "platform": "macOS arm64",
+    "command": "cargo test --locked --offline --no-default-features --features player --test suite_core_3 -- --exact mp4_aac_quicktime::root_mp4_reader_parses_all_quicktime_aac_controls_and_rejects_malformed mp4_aac_quicktime::owned_mp4_audio_interval_and_budget_controls_work_on_quicktime_v1_aac mp4_aac_quicktime::owned_mp4_quicktime_aac_controls_and_refusals_match_root_reader_and_analytical_pcm mp4_aac_quicktime::player_audio_stream_decodes_quicktime_aac_controls_and_seeks_cleanly",
+    "passed": 4,
+    "failed": 0
+  }
 }

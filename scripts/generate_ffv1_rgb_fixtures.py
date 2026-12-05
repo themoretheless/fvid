@@ -4,7 +4,7 @@ import hashlib,json,re
 from pathlib import Path
 from generate_ffv1_gray_fixtures import element,uint
 ROOT=Path(__file__).resolve().parents[1];D=ROOT/'tests/fixtures/playback-errors'
-TABLE=list(map(int,re.findall(r'\d+', (ROOT/'crates/fvid-media/src/owned_ffv1_encoder_impl.rs').read_text().split('const TRANSITION: [u8; 256] = [',1)[1].split('];',1)[0])))
+TABLE=list(map(int,re.findall(r'\d+', (ROOT/'crates/fvid-media/src/owned_ffv1_encoder.rs').read_text().split('const TRANSITION: [u8; 256] = [',1)[1].split('];',1)[0])))
 assert len(TABLE)==256
 class Range:
     def __init__(self):self.low=0;self.range=65280;self.pending=None;self.carries=0;self.data=bytearray()

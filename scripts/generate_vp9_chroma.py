@@ -31,7 +31,7 @@ def frame(depth, chroma, width=64, height=64, level=0, tile=None, segmentation='
     # DC prediction and immediate EOB for each transform. Padding is zero.
     return bytes(int(bits[i:i+8], 2) for i in range(0,len(bits),8)) + (bytes(32) + (bytes(4096) if tile is None else tile))
 def table(name):
-    text=(ROOT/'src/codec/vp9_tables.rs').read_text()
+    text=(ROOT/'crates/fvid-codecs/src/codec/vp9_tables.rs').read_text()
     value=re.search(r'pub const '+name+r':[^=]+=\s*(\[.*?\]);',text,re.S).group(1)
     return ast.literal_eval(value)
 class BooleanWriter:

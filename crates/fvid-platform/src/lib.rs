@@ -116,7 +116,9 @@ pub fn available_memory() -> Option<u64> {
         const HOST_VM_INFO64_COUNT: u32 =
             (std::mem::size_of::<VmStatistics64>() / std::mem::size_of::<i32>()) as u32;
         unsafe extern "C" {
+            static mach_task_self_: u32;
             fn mach_host_self() -> u32;
+            fn mach_port_deallocate(task: u32, name: u32) -> i32;
             fn host_page_size(host: u32, out_page_size: *mut usize) -> i32;
             fn host_statistics64(
                 host: u32,
@@ -132,13 +134,20 @@ pub fn available_memory() -> Option<u64> {
         // `stats` and `page_size` are properly aligned stack locals matching XNU's ABI.
         let ok = unsafe {
             let host = mach_host_self();
-            host_page_size(host, &mut page_size) == 0
+            let read = host_page_size(host, &mut page_size) == 0
                 && host_statistics64(
                     host,
                     HOST_VM_INFO64,
                     (&raw mut stats).cast::<i32>(),
                     &mut count,
-                ) == 0
+                ) == 0;
+            // `mach_host_self` returns a send right and increments its urefs on
+            // every call. The player asks for memory often (every cache-block
+            // reservation and every two seconds); without this the process hits
+            // MACH_PORT_UREFS_MAX after a long session and host-port calls start
+            // failing.
+            let _ = mach_port_deallocate(mach_task_self_, host);
+            read
         };
         if !ok || page_size == 0 {
             return None;
@@ -183,6 +192,34 @@ pub fn available_memory() -> Option<u64> {
     None
 }
 
+/// Copy `from` into a newly created `to` and remove `from`.
+///
+/// Used only when the file system cannot express a no-replace rename. The
+/// destination name is reserved with `create_new`, so an existing file is never
+/// replaced; a partially copied destination is removed on failure. This keeps
+/// the no-clobber guarantee but not atomic visibility.
+fn copy_noreplace(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut destination = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    let result = (|| {
+        std::io::copy(&mut source, &mut destination)?;
+        destination.sync_all()
+    })();
+    if result.is_err() {
+        drop(destination);
+        let _ = std::fs::remove_file(to);
+        return result;
+    }
+    drop(destination);
+    // The destination is complete; a failing cleanup of the temporary name
+    // must not turn publication into an error.
+    let _ = std::fs::remove_file(from);
+    Ok(())
+}
+
 /// Atomically rename `from` to `to`, failing with `AlreadyExists` if `to` already exists.
 pub fn rename_noreplace(from: & std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
@@ -200,10 +237,14 @@ pub fn rename_noreplace(from: & std::path::Path, to: &std::path::Path) -> std::i
         // SAFETY: Both paths are valid NUL-terminated C strings; `RENAME_EXCL`
         // atomically fails with `EEXIST` instead of unlinking an existing target.
         let rc = unsafe { renamex_np(c_from.as_ptr(), c_to.as_ptr(), RENAME_EXCL) };
-        return if rc == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error())
+        if rc == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            // EINVAL/ENOTSUP/EXDEV: the file system cannot express RENAME_EXCL.
+            Some(22 | 45 | 18) => copy_noreplace(from, to),
+            _ => Err(error),
         };
     }
     #[cfg(target_os = "linux")]
@@ -235,10 +276,15 @@ pub fn rename_noreplace(from: & std::path::Path, to: &std::path::Path) -> std::i
                 RENAME_NOREPLACE,
             )
         };
-        return if rc == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error())
+        if rc == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            // EINVAL/ENOSYS/ENOTSUP/EXDEV: no no-replace rename on this kernel
+            // or file system.
+            Some(22 | 38 | 95 | 18) => copy_noreplace(from, to),
+            _ => Err(error),
         };
     }
     #[cfg(target_os = "windows")]
@@ -259,10 +305,15 @@ pub fn rename_noreplace(from: & std::path::Path, to: &std::path::Path) -> std::i
         // SAFETY: Valid NUL-terminated UTF-16 paths; omitting MOVEFILE_REPLACE_EXISTING
         // guarantees an atomic failure when `to` already exists.
         let ok = unsafe { MoveFileExW(w_from.as_ptr(), w_to.as_ptr(), MOVEFILE_COPY_ALLOWED) };
-        return if ok != 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error())
+        if ok != 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            // ERROR_INVALID_FUNCTION/ERROR_NOT_SUPPORTED: the target file
+            // system has no atomic move; copy into a reserved name instead.
+            Some(1 | 50) => copy_noreplace(from, to),
+            _ => Err(error),
         };
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -282,6 +333,23 @@ mod tests {
         let avail = available_memory().expect("available memory query succeeds");
         assert!(avail > 0);
     }
+    #[test]
+    fn copy_fallback_refuses_existing_target_and_removes_source_on_success() {
+        let dir = std::env::temp_dir().join(format!("fvid-platform-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src");
+        let dst = dir.join("dst");
+        std::fs::write(&src, b"new").unwrap();
+        copy_noreplace(&src, &dst).unwrap();
+        assert!(!src.exists());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+        std::fs::write(&src, b"again").unwrap();
+        assert!(copy_noreplace(&src, &dst).is_err());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rename_noreplace_refuses_existing_target() {
         let dir = std::env::temp_dir().join(format!("fvid-platform-rename-{}", std::process::id()));

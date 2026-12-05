@@ -504,7 +504,7 @@ fn copy_waves_with_first_file(
         .map_err(|e| e.to_string())?;
     drop(output);
     check()?;
-    std::fs::hard_link(&temporary.0, destination).map_err(|e| format!("publish WAVE: {e}"))?;
+    crate::owned_publish::publish_file(&temporary.0, destination).map_err(|e| format!("publish WAVE: {e}"))?;
     drop(temporary);
     emit(ProgressEvent {
         done: true,

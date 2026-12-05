@@ -143,7 +143,7 @@ pub(crate) fn validate_first_mp4_frame_with_reader(
             }
             Err(_) => File::open(source)?,
         }),
-        usize::MAX,
+        crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
     )?;
     let first = reader
         .read_frame_raw()?
@@ -248,7 +248,7 @@ pub(crate) fn write_mp4_selected_with_reader<W: Write + Seek>(
             }
             Err(_) => File::open(source)?,
         }),
-        usize::MAX,
+        crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
     )?;
     let first = reader
         .read_frame_raw()?

@@ -13,6 +13,10 @@ const HISTORY_MULT: usize = 6;
 const INITIAL_HISTORY: usize = 7;
 const RICE_LIMIT: usize = 8;
 const COOKIE_CHANNELS: usize = 9;
+/// ALAC frames are small in practice (typically 4096 samples). The on-wire
+/// field is 32-bit; accepting its whole range lets a seven-byte packet ask for
+/// tens of gigabytes of scratch before a single residual is read.
+const MAX_FRAME_LENGTH: usize = 1 << 20;
 
 /// The syntax elements this decoder reads. A frame is a run of them, and a single
 /// channel is either a `SCE` or, for the low-frequency channel of a surround
@@ -99,6 +103,9 @@ impl Params {
             u32::from_be_bytes(cookie[FRAME_LENGTH..4].try_into().unwrap_or([0; 4])) as usize;
         if frame_length == 0 {
             return Err(invalid("ALAC cookie states a frame length of zero"));
+        }
+        if frame_length > MAX_FRAME_LENGTH {
+            return Err(invalid("ALAC frame length exceeds decoder allocation policy"));
         }
         let sample_size = u32::from(cookie[SAMPLE_SIZE]);
         if !matches!(sample_size, 16 | 20 | 24 | 32) {
@@ -913,6 +920,15 @@ mod unit_tests {
                 .expect("refused setup data");
             assert!(error.to_string().contains(wanted), "{error}");
         }
+        let mut huge = COOKIE;
+        huge[..4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(
+            AlacDecoder::new(&huge, 44_100, 2)
+                .err()
+                .expect("refused oversized frame length")
+                .to_string()
+                .contains("allocation policy")
+        );
         let mut shallow = COOKIE;
         shallow[SAMPLE_SIZE] = 12;
         assert!(

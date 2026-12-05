@@ -33,6 +33,11 @@ const MAX_CHANNELS: u16 = 4096;
 /// measured here comes near it: the largest block in these fixtures holds 2400 samples.
 pub(crate) const MAX_BLOCK_SAMPLES: u32 = 150_000;
 
+/// Interleaved samples one decoded block may produce. The format allows 4096
+/// channels times 150 000 samples, which would allocate 2.4 GiB before any Rice
+/// stream or CRC is checked; real playback stays far below this cap.
+const MAX_OUTPUT_SAMPLES: usize = 16 << 20;
+
 /// Decorrelation passes a block may name, and the longest tap a positive term reaches -
 /// which is also how many past samples a pass holds.
 const MAX_PASSES: usize = 16;
@@ -1574,9 +1579,14 @@ impl AudioDecode for WavpackDecoder {
                 timebase_den: rate,
             }));
         }
-        let count = (first.block_samples as usize)
+        let samples = (first.block_samples as usize)
             .checked_mul(usize::from(self.channels))
-            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| invalid("WavPack output size overflow"))?;
+        if samples > MAX_OUTPUT_SAMPLES {
+            return Err(invalid("WavPack block exceeds decoder allocation policy"));
+        }
+        let count = samples
+            .checked_mul(4)
             .ok_or_else(|| invalid("WavPack output size overflow"))?;
         let mut out = Vec::new();
         out.try_reserve_exact(count)

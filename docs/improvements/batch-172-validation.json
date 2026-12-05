@@ -64,5 +64,20 @@
     "actual_read_limit": 131072,
     "read_request_limit": 65536,
     "note": "Raw earlier logs retain their original 71149-byte telemetry; current buffered read telemetry is75630. No additional ID."
+  },
+  "recheck_20261205": {
+    "platform": "macOS arm64",
+    "configuration": "--locked --offline --no-default-features --features player",
+    "suites": [
+      "suite_core_0",
+      "suite_core_4"
+    ],
+    "passed": 5,
+    "failed": 0,
+    "refusal": "Corrupt minimum offset refused with Error::Invalid before its base, without panic.",
+    "valid_virtual_file_bytes": 2147484382,
+    "native_playback_read_bytes": 75630,
+    "maximum_resident_set_bytes": 16678912,
+    "rss_scope": "Separate /usr/bin/time -l invocation of the exact valid-min playback and corrupt-offset refusal test, including test process overhead."
   }
 }

@@ -87,7 +87,19 @@ jobs:
           python3 scripts/test_hw_cuda_reference_policy.py
           python3 scripts/test_media_reference_policy.py
           python3 scripts/test_klite_reference_policy.py
+          python3 scripts/check_test_shards.py
           python3 scripts/check_native_dependencies.py --offline
+
+  fixture-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: themoretheless/.github/.github/actions/setup-rust@a6c40a906bc786a3668362d270ca95212b5bffce # v1
+        with:
+          rust-toolchain: "1.98.1"
+      - name: Read-only fixture reproducibility tests
+        run: python3 scripts/run_fixture_tests.py
 
   mp4-seek-wasm32:
     runs-on: ubuntu-latest

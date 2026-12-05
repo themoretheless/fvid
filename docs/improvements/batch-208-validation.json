@@ -29,8 +29,8 @@
   ],
   "evidence": {
     "snapshots": [
-      "docs/improvements/snapshots/batch-208-pre-edit/src/container/mp4_concat.rs",
-      "docs/improvements/snapshots/batch-208-pre-edit/src/container/mp4_write.rs",
+      "docs/improvements/snapshots/batch-208-pre-edit/src/mp4_concat.rs",
+      "docs/improvements/snapshots/batch-208-pre-edit/src/mp4_write.rs",
       "docs/improvements/snapshots/batch-208-pre-edit/src/media.rs",
       "docs/improvements/snapshots/batch-208-pre-edit/src/media_cli.rs",
       "docs/improvements/snapshots/batch-208-pre-edit/src/native_audio_mix.rs",

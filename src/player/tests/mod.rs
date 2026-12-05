@@ -4192,6 +4192,7 @@ mod tests {
         assert!(player.buffering);
         player.toggle_pause();
         assert!(!player.paused);
+        assert_eq!(player.step, 0, "resume must not keep a pending frame step");
 
         let mut running = Player {
             queue: vec![path],

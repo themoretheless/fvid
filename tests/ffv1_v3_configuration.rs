@@ -60,12 +60,15 @@ fn v3_configuration_accepts_all_coders_depths_and_predicted_initial_states() {
 fn invalid_configuration_crc_parameters_and_states_fail_before_admission() {
     for case in manifest()["invalid"].as_array().unwrap() {
         let data = std::fs::read(root().join(case["file"].as_str().unwrap())).unwrap();
-        assert_eq!(
-            fvid_media::owned_ffv1_decoder::Configuration::parse(&data, 32 << 20)
-                .err()
-                .unwrap(),
-            case["error"].as_str().unwrap()
-        );
+        use fvid_media::owned_ffv1_decoder::Error;
+        let actual = fvid_media::owned_ffv1_decoder::Configuration::parse(&data, 32 << 20)
+            .err()
+            .unwrap();
+        let expected = case["error"].as_str().unwrap();
+        match expected.strip_prefix("unsupported FFV1 capability: ") {
+            Some(message) => assert!(matches!(&actual, Error::Unsupported(value) if value == message), "{actual:?}"),
+            None => assert!(matches!(&actual, Error::Invalid(value) if value == expected), "{actual:?}"),
+        }
     }
 }
 #[test]

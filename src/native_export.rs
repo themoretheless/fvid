@@ -203,7 +203,9 @@ pub(crate) fn inspect_first_y4m_frame_from_reader_with_filters_and_options(
 )> {
     let mut reader = NativeReader::software(
         input,
-        options.max_controlled_bytes.unwrap_or(usize::MAX),
+        options
+            .max_controlled_bytes
+            .unwrap_or(crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES),
     )?;
     let frame = reader
         .read_frame_raw()?
@@ -962,7 +964,9 @@ fn export_y4m_sources_with_options(
     }
     let mut reader = NativeReader::software(
         BufReader::new(File::open(source)?),
-        options.max_controlled_bytes.unwrap_or(usize::MAX),
+        options
+            .max_controlled_bytes
+            .unwrap_or(crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES),
     )?;
     let segment_start=count;
     let mut origin=None;
@@ -1170,10 +1174,10 @@ fn export_y4m_sources_with_options(
     output.flush()?;
     output.get_ref().sync_all()?;
     drop(output);
-    // Both paths share a directory. Unlike rename, hard_link cannot clobber a
-    // destination created concurrently; unsupported filesystems return an error.
+    // Both paths share a directory. The shared helper publishes without
+    // clobbering and falls back where hard links are unavailable.
     control.check()?;
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     control.emit(true);
     Ok(crate::media_control::ProgressEvent {packets:count,payload_bytes,done:true})
 }
@@ -1601,7 +1605,7 @@ pub(crate) fn export_audio_pcm_from_wave_bytes_with_source_metadata(
     output.get_ref().sync_all()?;
     drop(output);
     control.check()?;
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     control.emit(true);
     Ok(stats)
 }
@@ -2266,7 +2270,7 @@ fn export_pcm_selected(    source: &Path,
     output.get_ref().sync_all()?;
     drop(output);
     control.check()?;
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     control.emit(true);
     Ok(stats)
 }
@@ -2532,7 +2536,7 @@ fn publish_adts_readers_limited(
     output.get_ref().sync_all()?;
     drop(output);
     if cancel.is_some_and(|flag| flag.is_cancelled()) { return Err(invalid("media operation cancelled")); }
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     if let Some(hook) = progress { hook.emit(crate::media_control::ProgressEvent { done: true, ..event }); }
     Ok(crate::media_control::ProgressEvent { done: true, ..event })
 }
@@ -2615,7 +2619,7 @@ pub(crate) fn remux_mp4_stats_from_file_with_memory_limit(
     let event = crate::container::mp4_relocate::fast_start_with_memory_limit(&mut input, &mut output, cancel, progress, max_controlled_bytes)?;
     output.flush()?;output.get_ref().sync_all()?;drop(output);
     if cancel.is_some_and(|flag| flag.is_cancelled()) { return Err(invalid("media operation cancelled")); }
-    std::fs::hard_link(&temporary.0,destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     if let Some(hook) = progress { hook.emit(crate::media_control::ProgressEvent { done: true, ..event }); }
     Ok(crate::media_control::ProgressEvent { done: true, ..event })
 }
@@ -2881,7 +2885,7 @@ pub(crate) fn remux_mp4_matroska_from_file(
     output.get_ref().sync_all()?;
     drop(output);
     if cancel.is_some_and(|c| c.is_cancelled()) { return Err(invalid("media operation cancelled")); }
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     let event = crate::media_control::ProgressEvent { done: true, ..event };
     if let Some(hook) = progress { hook.emit(event); }
     Ok(event)
@@ -2916,7 +2920,7 @@ fn remux_mp4_matroska_inner(source: &Path, destination: &Path,
     output.get_ref().sync_all()?;
     drop(output);
     if cancel.is_some_and(|c| c.is_cancelled()) { return Err(invalid("media operation cancelled")); }
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     let event = crate::media_control::ProgressEvent { done: true, ..event };
     if let Some(hook) = progress { hook.emit(event); }
     Ok(event)
@@ -3018,7 +3022,7 @@ pub(crate) fn transcode_ffv1_selected_with_source(
     };
     output.flush()?;output.get_ref().sync_all()?;drop(output);
     if cancel.is_some_and(|c|c.is_cancelled()){return Err(invalid("media operation cancelled"));}
-    std::fs::hard_link(&temporary.0,destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     if let Some(hook)=progress{hook.emit(crate::media_control::ProgressEvent{done:true,..event});}
     Ok(stats)
 }
@@ -3128,7 +3132,7 @@ pub(crate) fn remux_matroska_from_file_with_packet_and_memory_limits(
     let event=crate::container::matroska_copy::copy_with_packet_and_memory_limits(&mut input,&mut output,audio_only,cancel,progress,packet_bytes,max_controlled_bytes)?;
     output.flush()?;output.get_ref().sync_all()?;drop(output);
     if cancel.is_some_and(|c|c.is_cancelled()) {return Err(invalid("media operation cancelled"));}
-    std::fs::hard_link(&temporary.0,destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     let event=crate::media_control::ProgressEvent {done:true,..event};
     if let Some(hook)=progress {hook.emit(event);}
     Ok(event)
@@ -3278,7 +3282,7 @@ pub fn try_concat_mp4_matroska_with_options(
     let event=crate::container::mp4_concat::write_with_options(&mut segments,&mut output,options)?;
     output.flush()?;output.get_ref().sync_all()?;drop(output);
     if cancel.is_some_and(|c|c.is_cancelled()) {return Err(invalid("media operation cancelled"));}
-    std::fs::hard_link(&temporary.0,destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     let event=crate::media_control::ProgressEvent {done:true,..event};
     if let Some(hook)=progress {hook.emit(event);}
     Ok(Some(event))

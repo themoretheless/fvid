@@ -58,7 +58,20 @@ impl Drop for Temporary {
     }
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `std::env::args()` panics on a non-UTF8 argument; a media filename may
+    // legitimately contain arbitrary bytes on Unix. Report the limitation
+    // cleanly instead of aborting the process.
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string().map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "command-line argument is not valid UTF-8",
+                )
+            })
+        })
+        .collect::<Result<_, _>>()?;
     if args.first().is_some_and(|a| a == "shader-export") {
         #[cfg(all(target_os = "macos", feature = "player"))]
         return shader_export_cli::run(&args[1..]);

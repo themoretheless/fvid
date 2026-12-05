@@ -1696,7 +1696,7 @@ fn publish_events_with_metadata(
     let event = writer.finish()?;
     file.flush()?;
     file.sync_all()?;
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::owned_publish::publish_file(&temporary.0, destination)?;
     Ok(Some(SubtitleStats {
         backend: "fvid",
         encoder: "ass".into(),

@@ -169,7 +169,7 @@ pub(crate) fn publish(
     output.flush().map_err(|e| e.to_string())?;
     output.sync_all().map_err(|e| e.to_string())?;
     check()?;
-    std::fs::hard_link(&temporary.0, destination).map_err(|e| e.to_string())?;
+    crate::owned_publish::publish_file(&temporary.0, destination).map_err(|e| e.to_string())?;
     drop(output);
     drop(temporary);
     event.done = true;

@@ -45,6 +45,27 @@ impl CodecDevice {
             Err(crate::unsupported())
         }
     }
+    /// Drain work on every stream that may still consume a codec surface.
+    /// `synchronize` covers this session's private stream only; a caller may
+    /// have handed the mapped pointer to a filter on another stream.
+    pub fn synchronize_context(&self) -> Result<(), String> {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            self.device
+                .context
+                .bind_to_thread()
+                .map_err(|e| e.to_string())?;
+            self.device
+                .context
+                .synchronize()
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            Err(crate::unsupported())
+        }
+    }
+
     /// Drain stream work before releasing codec-owned surfaces or a session.
     pub fn synchronize(&self) -> Result<(), String> {
         #[cfg(any(target_os = "linux", target_os = "windows"))]

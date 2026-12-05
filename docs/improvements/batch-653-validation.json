@@ -11,5 +11,217 @@
   "commands": [
     "cargo test --test final_concat_metadata_video_selection_and_trim_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "current_recheck": {
+    "command": "cargo test --locked --offline --test suite_core_5 -- final_concat_metadata_video_selection_and_trim_handle_reuse",
+    "platform": "macOS arm64",
+    "before": "The MP4 branch was guarded by exists() for a missing fixture and was skipped.",
+    "fixture": "tests/fixtures/playback-errors/multitrack-avc-mp4-stream-metadata/avc-dual-aac-tracks.mp4",
+    "fixture_sha256": "24f8937f43ee0a00fbd7639fe94c2f6adf24fcab44a478b099dda46045b69bc0",
+    "passed": 3,
+    "failed": 0,
+    "scope": "Functional checks on the current working tree, including mandatory AVC/AAC plans, changing AAC descriptions and FLAC concat with an exhausted packet budget.",
+    "open_trace": {
+      "platform": "macOS arm64",
+      "method": "DYLD interposition counts successful libc open calls with O_RDONLY for fixture inputs; repeated the same filtered integration test in five separate processes.",
+      "successful_read_opens_per_run": {
+        "a.wav": 2,
+        "b.wav": 2,
+        "a.mka": 8,
+        "b.mka": 6,
+        "avc-dual-aac-tracks.mp4": 5
+      },
+      "repeats": 5,
+      "baseline": {
+        "base_revision": "b02ee99045e869e79a9ea71608ca1c3372d0dc9f",
+        "reverse_changes_from": "b2d1b383926222d0a681442b18b0713ac324f9f7",
+        "procedure": "Keep current fixes and regression unchanged. In a detached comparison worktree reverse the batch hunks in src/native_plan.rs, src/native_export.rs, src/native_audio_mix/concat.rs and src/native_export/pcm_matroska.rs. Restore the path-based metadata probe in is_owned_audio_trim_source_from_file_with_interval_and_options. Keep helper declarations used by the current code."
+      },
+      "scope": "Aggregate successful O_RDONLY opens across the functional workload. This test does not isolate all six IDs or qualify latency.",
+      "build_command": "cargo test --locked --offline --no-default-features --test batch653_open_comparison --no-run",
+      "test_target": "Standalone integration target for tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs in the comparison worktree",
+      "test_filter": "--exact final_concat_metadata_video_selection_and_trim_handle_reuse_work --nocapture",
+      "counts": {
+        "baseline": [
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 11,
+            "b.mka": 7,
+            "avc-dual-aac-tracks.mp4": 7
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 11,
+            "b.mka": 7,
+            "avc-dual-aac-tracks.mp4": 7
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 11,
+            "b.mka": 7,
+            "avc-dual-aac-tracks.mp4": 7
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 11,
+            "b.mka": 7,
+            "avc-dual-aac-tracks.mp4": 7
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 11,
+            "b.mka": 7,
+            "avc-dual-aac-tracks.mp4": 7
+          }
+        ],
+        "current": [
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 8,
+            "b.mka": 6,
+            "avc-dual-aac-tracks.mp4": 5
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 8,
+            "b.mka": 6,
+            "avc-dual-aac-tracks.mp4": 5
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 8,
+            "b.mka": 6,
+            "avc-dual-aac-tracks.mp4": 5
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 8,
+            "b.mka": 6,
+            "avc-dual-aac-tracks.mp4": 5
+          },
+          {
+            "a.wav": 2,
+            "b.wav": 2,
+            "a.mka": 8,
+            "b.mka": 6,
+            "avc-dual-aac-tracks.mp4": 5
+          }
+        ]
+      },
+      "functional_runs_passed": 10
+    },
+    "dynamic_aac_trim": {
+      "id": "FVID-1000",
+      "fixture": "tests/fixtures/playback-errors/mp4-remux-prefix-budget/dynamic-stsd-mixed.m4a",
+      "fixture_sha256": "6f543f104923bcfce44bac3f3a3ffb7d49e4669306dc64f7b0b2c6a9e0d33bf7",
+      "test_filter": "--exact aac_trim_reuses_the_open_file_after_description_changes --nocapture",
+      "same_baseline_and_build_as_open_trace": true,
+      "assertions": [
+        "First packet admitted on the selected AAC stream.",
+        "Two-packet interval rejected with MP4 packet exceeds budget."
+      ],
+      "successful_read_opens": {
+        "baseline": [
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "current": [
+          6,
+          6,
+          6,
+          6,
+          6
+        ]
+      },
+      "functional_runs_passed": 10,
+      "scope": "Selected stream bypasses the unrelated stream-index fallback. Counts cover one accepted and one refused trim per run. No latency claim."
+    },
+    "standalone_concat_selection": {
+      "id": "FVID-0998",
+      "fixture": "tests/fixtures/playback-errors/flac-streaminfo/valid_baseline.flac",
+      "fixture_sha256": "a2b2ccf284142d87bfb5889b313e637ebe949afbeb219ca98a5b63421fb4a658",
+      "test_filter": "--exact concat_with_exhausted_packet_budget_validates_standalone_audio --nocapture",
+      "baseline": "Restore only the second path-based open in audio_stream_index_from_metadata; all other code and test inputs are identical.",
+      "same_build_as_open_trace": true,
+      "assertions": [
+        "A one-packet, two-segment FLAC concat plan validates the trailing segment after the packet quota is exhausted."
+      ],
+      "successful_read_opens": {
+        "baseline": [
+          11,
+          11,
+          11,
+          11,
+          11
+        ],
+        "current": [
+          10,
+          10,
+          10,
+          10,
+          10
+        ]
+      },
+      "functional_runs_passed": 10
+    },
+    "operation_open_trace": {
+      "fixture_and_build": "Same as open_trace. The baseline reverts the four measured changes only.",
+      "method": "Bracket each public operation with stderr labels in the isolated integration test. Count successful read-only libc open calls between labels and compare both emitted plans after normalizing the generated temp directory.",
+      "operations": {
+        "0995": "validate_concat_segments_with_options",
+        "0996": "plan_with_controls",
+        "0997": "trim_y4m_with_options",
+        "0999": "is_owned_audio_trim_source_with_options"
+      },
+      "opens_by_phase": {
+        "baseline": {
+          "0995": {
+            "a.mka": 6,
+            "b.mka": 4
+          },
+          "0996": {
+            "a.mka": 5,
+            "b.mka": 3
+          },
+          "0997": {
+            "avc-dual-aac-tracks.mp4": 3
+          },
+          "0999": {
+            "avc-dual-aac-tracks.mp4": 2
+          }
+        },
+        "current": {
+          "0995": {
+            "a.mka": 4,
+            "b.mka": 3
+          },
+          "0996": {
+            "a.mka": 4,
+            "b.mka": 3
+          },
+          "0997": {
+            "avc-dual-aac-tracks.mp4": 2
+          },
+          "0999": {
+            "avc-dual-aac-tracks.mp4": 1
+          }
+        }
+      },
+      "plan_pairs_match": 5,
+      "repeats_per_variant": 5,
+      "functional_runs_passed": 10
+    }
+  }
 }

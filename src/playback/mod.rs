@@ -86,6 +86,11 @@ impl<R: BufRead + Seek> Y4mReader<R> {
         if period.is_zero() {
             return Err(invalid("frame rate exceeds clock precision"));
         }
+        // The caller's budget may be unlimited on a legacy path; keep an
+        // absolute policy ceiling so a tiny header cannot request gigabytes of
+        // frame storage before the first payload byte is read.
+        const MAX_Y4M_FRAME_BYTES: usize = 2 << 30;
+        let memory_limit = memory_limit.min(MAX_Y4M_FRAME_BYTES);
         let yuv_len = header.frame_len()?;
         let rgb_len = header
             .width

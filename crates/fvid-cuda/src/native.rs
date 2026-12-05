@@ -265,6 +265,18 @@ impl Processor {
     }
 }
 
+impl Drop for Processor {
+    fn drop(&mut self) {
+        // Pinned host buffers are DMA targets/sources for asynchronous copies
+        // posted by `launch_slot`. Synchronize before the fields are dropped so
+        // `HostPinned::drop` cannot free page-locked memory while a DtoH is
+        // still writing into it (the error path that abandons queued frames).
+        for slot in &self.slots {
+            let _ = slot.stream.synchronize();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::CudaProcessor;

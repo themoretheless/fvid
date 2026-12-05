@@ -356,7 +356,7 @@ fn write_wave(
     output.sync_all()?;
     drop(output);
     check(cancel)?;
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     emit(&stats, true);
     Ok(stats)
 }

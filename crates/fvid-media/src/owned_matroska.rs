@@ -1157,7 +1157,7 @@ pub(crate) fn export_atomic(
     file.sync_all()?;
     drop(file);
     check(cancel)?;
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::owned_publish::publish_file(&temporary.0, destination)?;
     drop(temporary);
     event.done = true;
     if let Some(hook) = progress {

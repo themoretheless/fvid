@@ -55,10 +55,10 @@ fn publish_export<T>(
     file.flush()?;
     file.sync_all()?;
     drop(file);
-    // Same-directory hard link publishes a complete file and atomically refuses
-    // an existing name, including one created while encoding was in progress.
-    // Do not fall back to rename: POSIX rename can overwrite that competing file.
-    std::fs::hard_link(&temporary.0, destination)?;
+    // Publish through the shared no-clobber helper: hard link where the file
+    // system supports it, then the platform's no-replace rename and copy
+    // fallbacks. A competing destination is refused at every step.
+    crate::publish::publish_file(&temporary.0, destination)?;
     Ok(result)
 }
 

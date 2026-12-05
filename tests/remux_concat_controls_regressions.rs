@@ -877,7 +877,8 @@ fn remux_plan_adts_packet_scan_matroska_budget_step_and_plan_transcode_cli_parit
 fn export_y4m_planning_and_remux_duplicate_streams_and_metadata_validation() {
     let dir = TempDir::new("export-y4m-remux-val");
     let wav_a = fixture("pcm-48k-a.wav");
-    let mp4_aac = fixture("mp4-aac-48k-a.m4a");
+    let mp4_aac = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio/aac-960-48000.m4a");
+    assert!(mp4_aac.is_file(), "AAC remux fixture is missing");
     let y4m = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/playback-errors/lossless-plan/source-8x4.y4m");
 

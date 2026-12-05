@@ -543,7 +543,7 @@ pub fn concat_audio_with_options(
     if cancel.is_some_and(|c| c.is_cancelled()) {
         return Err(invalid("media operation cancelled"));
     }
-    std::fs::hard_link(&temporary, destination)?;
+    crate::publish::publish_file(&temporary, destination)?;
     event.done = true;
     if let Some(hook) = progress {
         hook.emit(event);

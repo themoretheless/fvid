@@ -13,6 +13,18 @@ fn add(total: &mut usize, n: usize) -> Result<()> {
         .ok_or_else(|| invalid("Vorbis setup admission overflow"))?;
     Ok(())
 }
+/// A setup header is untrusted and may name up to 2^24 entries in one codebook
+/// and 256 codebooks per packet. Those wire limits describe an impossible
+/// allocation, not a size a decoder must honour; real setups stay far below
+/// these caps, which keep parsing and tree construction bounded.
+const MAX_SETUP_ENTRIES: usize = 1 << 20;
+const MAX_SETUP_NODES: usize = 1 << 20;
+fn check_setup_size(entries: usize, nodes: usize) -> Result<()> {
+    if entries > MAX_SETUP_ENTRIES || nodes > MAX_SETUP_NODES {
+        return Err(invalid("Vorbis setup exceeds decoder allocation policy"));
+    }
+    Ok(())
+}
 pub fn inspect(packet: &[u8]) -> Result<Admission> {
     let mut bits = PacketBits::new(packet);
     if bits.read(8)? != 5 {
@@ -37,6 +49,7 @@ pub fn inspect(packet: &[u8]) -> Result<Admission> {
         }
         max_dimension = max_dimension.max(usize::from(dimension));
         add(&mut entries_total, entries)?;
+        check_setup_size(entries_total, 0)?;
         let used = if bits.read(1)? == 0 {
             let sparse = bits.read(1)? != 0;
             let mut used = 0;
@@ -75,6 +88,7 @@ pub fn inspect(packet: &[u8]) -> Result<Admission> {
                 .and_then(|n| n.checked_sub(1))
                 .ok_or_else(|| invalid("Vorbis node count overflow"))?,
         )?;
+        check_setup_size(entries_total, nodes)?;
         let kind = bits.read(4)?;
         if kind > 2 {
             return Err(invalid("reserved Vorbis lookup type"));

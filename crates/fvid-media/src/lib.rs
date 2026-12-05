@@ -50,6 +50,7 @@ pub use input_policy::with_standalone_inputs;
 pub use fvid_media_info::*;
 pub use fvid_control::{CancelFlag, CopyOptions, ProgressEvent, ProgressHook};
 
+mod owned_publish;
 pub mod owned_wav;
 pub mod owned_y4m;
 pub mod owned_hls;

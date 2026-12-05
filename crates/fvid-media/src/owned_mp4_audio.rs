@@ -530,10 +530,22 @@ pub(crate) fn admit_audio_reader_with_interval<R: Read + Seek>(
     let mut configuration = 0usize;
     let mut expansion = 2usize;
     let initial_description = track.samples.get(0).map(|s| s.description_index);
+    // One pass over the samples beats one full scan per sample-description
+    // entry: a file may declare 100k `stsd` entries and index 1M samples, which
+    // made the admission loop quadratic. Keep the existing helper for the
+    // single-entry/small cases, where its compact-index fast path is cheaper.
+    let used_descriptions = (track.sample_descriptions.len() > 1).then(|| {
+        (0..active_samples)
+            .filter_map(|n| track.samples.get(n).map(|sample| sample.description_index))
+            .collect::<std::collections::HashSet<_>>()
+    });
     for i in 0..track.sample_descriptions.len() {
         // Decoder initialization precedes scheduling even for a silence-only edit.
         if initial_description != Some((i + 1) as u32)
-            && !track.description_used_before((i + 1) as u32, active_samples)
+            && used_descriptions.as_ref().map_or_else(
+                || !track.description_used_before((i + 1) as u32, active_samples),
+                |used| !used.contains(&((i + 1) as u32)),
+            )
         {
             continue;
         }

@@ -718,7 +718,11 @@ impl Player {
             {
                 Ok(mut out) => {
                     use std::io::Write;
-                    written = out.write_all(&bytes);
+                    written = out.write_all(&bytes).and_then(|_| out.flush());
+                    if written.is_err() {
+                        drop(out);
+                        let _ = std::fs::remove_file(&chosen);
+                    }
                     break;
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,

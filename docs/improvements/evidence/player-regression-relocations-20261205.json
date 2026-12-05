@@ -1,0 +1,553 @@
+{
+  "platform": "macOS arm64",
+  "historical_revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
+  "command": "cargo test --locked --offline --no-default-features --features player --lib -- player::tests::",
+  "binary_sha256": "57a0fcd9d9aa01ae83ed8ed9b5c80685ad969f16c5b4085898a2cacffd557eb9",
+  "passed_by_default": 342,
+  "passed_when_invoked_with_ignored_exact_single_thread": [
+    "player::tests::gpu_option_tests::metal_player_presents_shared_main10_and_can_snapshot_it",
+    "player::tests::http_input_tests::native_player_hls_decodes_all_frames_and_seeks",
+    "player::tests::http_input_tests::native_player_http_input_retains_file_for_reopen_and_seek"
+  ],
+  "failed": 0,
+  "mapped_tests_passed": 339,
+  "registry_ids_covered": [
+    "FVID-0077",
+    "FVID-0160",
+    "FVID-0451",
+    "FVID-0453",
+    "FVID-0454",
+    "FVID-0455",
+    "FVID-0456",
+    "FVID-0457",
+    "FVID-0458",
+    "FVID-0459",
+    "FVID-0460",
+    "FVID-0461",
+    "FVID-0462",
+    "FVID-0463",
+    "FVID-0464",
+    "FVID-0465",
+    "FVID-0466",
+    "FVID-0467",
+    "FVID-0468",
+    "FVID-0469",
+    "FVID-0470",
+    "FVID-0471",
+    "FVID-0472",
+    "FVID-0473"
+  ],
+  "scope": "Relocated player regressions matched by source test names and observed passing harness names. Explicit checks use physical VideoToolbox and local loopback HTTP/HLS.",
+  "regression_paths": {
+    "src/player.rs": {
+      "current_path": "src/player/tests/mod.rs",
+      "ids": [
+        "FVID-0077"
+      ],
+      "test_names": [
+        "player::tests::tests::a_bare_adts_file_opens_as_sound_with_the_config_its_frames_state",
+        "player::tests::tests::a_bare_dolby_digital_file_opens_as_sound_with_its_own_geometry",
+        "player::tests::tests::a_bitrate_needs_a_size_and_a_length",
+        "player::tests::tests::a_closed_region_rewinds_at_its_end",
+        "player::tests::tests::a_crop_and_a_forced_shape_apply_one_after_the_other",
+        "player::tests::tests::a_crop_counts_the_shape_the_container_draws_and_not_the_one_stored",
+        "player::tests::tests::a_crop_keeps_the_largest_centred_part_of_the_picture",
+        "player::tests::tests::a_cropped_picture_is_fitted_to_the_frame_by_what_is_left",
+        "player::tests::tests::a_cycle_is_dealt_over_the_whole_list_once",
+        "player::tests::tests::a_faster_rate_shows_each_picture_for_shorter",
+        "player::tests::tests::a_file_size_takes_the_largest_unit_it_fills",
+        "player::tests::tests::a_file_that_captions_nothing_leaves_the_captions_alone",
+        "player::tests::tests::a_file_that_names_its_parts_jumps_between_them",
+        "player::tests::tests::a_file_with_nothing_to_show_and_no_sound_allowed_refuses",
+        "player::tests::tests::a_file_with_two_audio_tracks_walks_between_them",
+        "player::tests::tests::a_file_with_two_mov_text_tracks_walks_between_them",
+        "player::tests::tests::a_file_with_two_subtitle_tracks_walks_between_them",
+        "player::tests::tests::a_files_in_band_light_reaches_the_grade_the_session_bakes",
+        "player::tests::tests::a_forced_shape_is_fitted_to_the_frame_like_the_files_own",
+        "player::tests::tests::a_forced_shape_is_the_proportion_the_picture_is_drawn_at",
+        "player::tests::tests::a_frame_rate_is_whole_when_it_rounds_to_whole",
+        "player::tests::tests::a_late_window_catches_up_and_preserves_the_final_picture",
+        "player::tests::tests::a_list_names_the_files_that_are_actually_there",
+        "player::tests::tests::a_live_audio_clock_presents_seek_preview_without_waiting_for_wall_clock",
+        "player::tests::tests::a_magnified_picture_grows_past_the_frame_it_was_fitted_to",
+        "player::tests::tests::a_matroska_item_names_its_own_codec_and_parts",
+        "player::tests::tests::a_moment_falls_in_the_last_chapter_started",
+        "player::tests::tests::a_named_file_joins_the_captions_of_the_open_item",
+        "player::tests::tests::a_named_gamut_grades_an_item_that_asked_for_nothing_else",
+        "player::tests::tests::a_named_grid_and_reading_change_how_the_picture_is_baked",
+        "player::tests::tests::a_named_panel_moves_where_the_picture_lands",
+        "player::tests::tests::a_named_subtitle_file_leads_the_list_the_player_guesses",
+        "player::tests::tests::a_paused_start_shows_its_first_picture_and_waits",
+        "player::tests::tests::a_pixel_shape_changes_the_width_it_draws_at",
+        "player::tests::tests::a_positive_audio_delay_lets_the_picture_run_ahead",
+        "player::tests::tests::a_random_start_holds_the_cycle_the_queue_was_dealt",
+        "player::tests::tests::a_sami_sidecar_captions_the_item_beside_which_it_lies",
+        "player::tests::tests::a_saved_picture_is_the_one_the_grade_made",
+        "player::tests::tests::a_shuffled_item_running_out_walks_the_cycle",
+        "player::tests::tests::a_sidecar_sits_in_front_of_the_tracks_in_the_file",
+        "player::tests::tests::a_size_comes_from_the_path_and_nothing_else",
+        "player::tests::tests::a_snapshot_converts_planes_before_writing_them",
+        "player::tests::tests::a_snapshot_is_named_by_the_time_it_was_taken",
+        "player::tests::tests::a_snapshot_without_a_picture_says_so",
+        "player::tests::tests::a_snapshot_writes_the_picture_on_screen",
+        "player::tests::tests::a_sound_only_item_is_described_by_its_track",
+        "player::tests::tests::a_step_onto_a_broken_item_keeps_the_picture",
+        "player::tests::tests::a_video_picks_up_the_sidecar_beside_it",
+        "player::tests::tests::ac3_stereo_cli_is_session_scoped_and_validated",
+        "player::tests::preferred_audio_worker_regressions::actual_preferred_audio_worker_preserves_pcm_clock_rewind_and_seek",
+        "player::tests::tests::an_anamorphic_item_names_the_shape_of_its_pixels",
+        "player::tests::tests::an_ass_track_of_the_file_is_listed_painted_and_walked",
+        "player::tests::tests::an_av1_tracks_in_band_signal_is_graded_at_open",
+        "player::tests::tests::an_avc_records_vui_is_graded_at_open",
+        "player::tests::tests::an_empty_list_has_nothing_to_continue_into",
+        "player::tests::tests::an_hlg_item_is_graded_at_the_panels_own_peak",
+        "player::tests::tests::an_unnamed_item_opens_its_panel_with_its_picture",
+        "player::tests::tests::an_unusable_list_is_opened_as_itself_so_the_error_says_why",
+        "player::tests::tests::aspect_shapes_read_the_way_vlcs_menu_writes_them",
+        "player::tests::tests::audio_tracks_wrap_around_the_list",
+        "player::tests::default_track_selection_regressions::automatic_audio_open_uses_container_preference_in_the_player",
+        "player::tests::native_avi_adpcm_start_file_regressions::automatic_avi_factory_keeps_delayed_native_clocks_and_pcm",
+        "player::tests::native_wavpack_file_factory_regressions::automatic_native_file_dispatch_preserves_exact_pcm",
+        "player::tests::native_wave_ima_file_regressions::automatic_wave_ima_factory_preserves_trimmed_pcm",
+        "player::tests::native_wave_ms_adpcm_file_regressions::automatic_wave_ms_factory_preserves_extended_coefficients_and_tail",
+        "player::tests::tests::background_open_returns_immediately_and_can_be_superseded",
+        "player::tests::tests::background_reopen_replaces_a_full_decoder_queue",
+        "player::tests::tests::both_containers_hand_the_player_the_same_chapter_list",
+        "player::tests::native_bw64_file_regressions::bw64_native_factory_preserves_pcm",
+        "player::tests::tests::cache_lines_separate_ram_and_disk_and_retain_ranges_after_seeks",
+        "player::tests::tests::clocks_are_seconds_or_a_ladder_of_them",
+        "player::tests::http_input_tests::closing_download_owner_cancels_the_worker_flag",
+        "player::tests::tests::cloud_startup_stays_loading_until_delayed_source_arrives",
+        "player::tests::audio_duration_publication_regressions::completed_audio_duration_reaches_the_sound_only_player_timeline",
+        "player::tests::tests::control_lines_read_like_vlc",
+        "player::tests::native_wavpack_file_factory_regressions::correction_selection_and_invalid_companion_are_strict",
+        "player::tests::tests::crop_shapes_read_the_way_vlcs_menu_writes_them",
+        "player::tests::tests::cues_are_live_inside_their_span",
+        "player::tests::tests::dolby_compression_cli_is_session_scoped_and_validated",
+        "player::tests::tests::dolby_dialogue_normalization_cli_is_session_scoped_and_validated",
+        "player::tests::tests::eac3_stereo_cli_is_session_scoped_and_validated",
+        "player::tests::tests::each_item_is_graded_from_the_signal_it_states",
+        "player::tests::tests::embedded_selection_is_not_shifted_by_a_sidecar_and_can_start_hidden",
+        "player::tests::tests::every_sound_this_build_decodes_has_the_name_a_viewer_gives_it",
+        "player::tests::preferred_audio_worker_regressions::explicit_audio_choice_and_invalid_index_fallback_remain_compatible",
+        "player::tests::player_queue_and_geometry_regressions::folder_expansion_and_playlists_admit_avi_and_wavpack_and_ignore_ini_headers_and_quotes",
+        "player::tests::tests::folders_expand_in_name_order_and_ignore_unrelated_files",
+        "player::tests::tests::jump_modifiers_take_the_longer_rungs",
+        "player::tests::audio_truncated_eof_player_regressions::known_incomplete_audio_removes_the_failed_handle_while_healthy_eof_remains_replayable",
+        "player::tests::tests::late_repaints_do_not_slow_the_media_clock",
+        "player::tests::tests::media_play_indices_keep_their_zero_based_meaning",
+        "player::tests::gpu_option_tests::metal_player_presents_shared_main10_and_can_snapshot_it",
+        "player::tests::mixed_ogg_player_catalogue_routes_both_codecs_in_bos_order",
+        "player::tests::tests::native_audio_device_options_work_without_an_input_or_window",
+        "player::tests::tests::native_hdr_display_and_content_limits_change_highlight_mapping",
+        "player::tests::tests::native_hdr_mastering_preserves_corners_and_changes_content_peak",
+        "player::tests::tests::native_media_hdr_operator_names_reach_the_owned_grade",
+        "player::tests::http_input_tests::native_player_hls_decodes_all_frames_and_seeks",
+        "player::tests::http_input_tests::native_player_http_input_retains_file_for_reopen_and_seek",
+        "player::tests::tests::native_sami_attribute_values_do_not_change_playing_caption_clocks",
+        "player::tests::tests::native_sami_body_boundaries_preserve_caption_and_seek",
+        "player::tests::tests::native_sami_break_case_preserves_caption_lines",
+        "player::tests::tests::native_sami_extension_is_discovered_and_survives_seeking",
+        "player::tests::tests::native_sami_sync_clocks_clear_and_seek_like_independent_subrip",
+        "player::tests::tests::native_spherical_projection_uses_owned_mapping_and_keeps_clock",
+        "player::tests::tests::native_startup_honors_window_exit_and_subtitle_alias_options",
+        "player::tests::tests::native_stereo_preserves_timing_and_selects_eye_channels",
+        "player::tests::tests::neighbouring_cached_frames_form_one_solid_strip",
+        "player::tests::tests::next_file_is_cached_during_current_playback_and_reused_at_eof",
+        "player::tests::tests::number_keys_are_tenths_of_the_timeline",
+        "player::tests::ogg_opus_track_dispatch_tests::ogg_opus_track_selection_reaches_the_player_factory",
+        "player::tests::tests::only_a_magnified_picture_slides_and_never_bare_an_edge",
+        "player::tests::tests::only_a_seekable_track_loops",
+        "player::tests::player_queue_and_geometry_regressions::oversized_lut_and_skin_files_are_refused_by_bounded_readers",
+        "player::tests::parallel_vorbis_player_factory_selects_the_second_track",
+        "player::tests::audio_restart_preroll_regressions::paused_audio_rewind_waits_for_an_explicit_play_command",
+        "player::tests::tests::play_and_exit_waits_for_the_playlist_and_keeps_errors_visible",
+        "player::tests::tests::play_options_read_the_queue_and_their_own_values",
+        "player::tests::tests::play_options_refuse_what_they_cannot_honour",
+        "player::tests::timeline_release_duration_factory_regressions::player_audio_duration_covers_the_complete_synthesized_release",
+        "player::tests::wav_unsigned8_factory_regressions::player_audio_factory_admits_unsigned8_wave_track_geometry",
+        "player::tests::player_automatic_audio_choice_skips_unsupported_default_pcm_width",
+        "player::tests::wav_valid_bits_factory_regressions::player_factory_admits_left_aligned_extensible_pcm_storage_widths",
+        "player::tests::pcm_run_alignment_factory_regressions::player_factory_does_not_publish_aligned_prefixes_of_malformed_fixed_frame_runs",
+        "player::tests::elementary_programme_factory_regressions::player_factory_exposes_independent_programmes_with_their_own_geometry_and_pcm",
+        "player::tests::audio_chunk_topology_factory_regressions::player_factory_refuses_partial_ambiguous_chunk_payloads_and_keeps_normal_controls",
+        "player::tests::gpu_option_tests::player_gpu_selection_is_explicit",
+        "player::tests::tests::prefetch_tracks_shuffle_and_queue_replacement",
+        "player::tests::tests::rate_steps_through_the_vlc_presets",
+        "player::tests::tests::ready_seek_picture_does_not_wait_for_future_spool_lead_after_audio_failure",
+        "player::tests::tests::repeat_cycles_in_vlc_order",
+        "player::tests::tests::repeating_one_item_reopens_it",
+        "player::tests::audio_restart_preroll_regressions::restarted_video_holds_audio_until_the_first_picture_is_ready",
+        "player::tests::gpu_option_tests::rgb_presentation_keeps_codes_without_a_second_cpu_texture",
+        "player::tests::tests::seeking_after_audio_failure_keeps_video_playing",
+        "player::tests::tests::skin_options_reach_the_player",
+        "player::tests::tests::slow_source_shows_buffering_and_resumes_when_frames_arrive",
+        "player::tests::tests::space_pauses_without_activating_the_focused_skin_button",
+        "player::tests::tests::spherical_arrow_is_consumed_before_transport_seek",
+        "player::tests::tests::spherical_look_on_pause_preserves_clock_and_bounds_angles",
+        "player::tests::tests::spherical_stereo_never_samples_the_other_eye",
+        "player::tests::tests::spherical_toggle_redraws_a_paused_frame_from_original_codes",
+        "player::tests::player_queue_and_geometry_regressions::subtitle_negative_delay_and_zero_sized_video_rect_do_not_overflow_or_produce_nan",
+        "player::tests::tests::subtitle_size_and_margin_have_ends",
+        "player::tests::tests::subtitles_toggle_and_survive_an_empty_track",
+        "player::tests::tests::swap_uses_packet_timestamps_and_does_not_colour_container_headers",
+        "player::tests::tests::the_adjusted_luma_holds_its_anchors_and_bends_its_midpoint",
+        "player::tests::tests::the_aspect_key_walks_vlcs_shapes_and_back_to_the_files_own",
+        "player::tests::tests::the_audio_delay_key_is_bounded_at_ten_seconds",
+        "player::tests::tests::the_audio_list_says_what_the_file_says_about_each_track",
+        "player::tests::tests::the_buffer_line_names_seconds_and_slots",
+        "player::tests::tests::the_buffer_span_scales_with_the_item",
+        "player::tests::tests::the_chapter_keys_say_when_the_file_names_no_parts",
+        "player::tests::tests::the_chapter_keys_walk_the_list_and_stop_at_either_end",
+        "player::tests::tests::the_command_line_can_pick_the_sound_or_leave_it_out",
+        "player::tests::tests::the_command_line_hands_the_picture_a_magnification_to_start_at",
+        "player::tests::tests::the_command_line_names_the_colour_grade_to_start_with",
+        "player::tests::tests::the_command_line_names_the_cube_and_how_its_nodes_are_joined",
+        "player::tests::tests::the_command_line_names_the_gamut_the_bytes_are_read_in",
+        "player::tests::tests::the_command_line_names_the_panel_the_picture_is_graded_for",
+        "player::tests::tests::the_command_line_names_the_picture_settings_to_start_with",
+        "player::tests::tests::the_command_line_names_the_shape_to_start_cropped_to",
+        "player::tests::tests::the_command_line_names_the_shape_to_start_drawn_at",
+        "player::tests::tests::the_command_line_reads_the_lut_before_anything_is_opened",
+        "player::tests::tests::the_container_borders_and_the_crop_menu_stack_from_the_coded_edges",
+        "player::tests::tests::the_crop_key_walks_vlcs_shapes_and_back_to_the_whole_picture",
+        "player::tests::tests::the_delay_key_is_bounded_at_ten_seconds",
+        "player::tests::tests::the_delay_key_shifts_the_cue_timeline",
+        "player::tests::tests::the_effects_dialog_opens_on_vlcs_own_accelerator_and_keeps_its_values",
+        "player::tests::tests::the_end_clock_flips_between_length_and_what_is_left",
+        "player::tests::tests::the_end_of_an_item_starts_the_next_one",
+        "player::tests::tests::the_fine_rate_walks_by_tenths_inside_the_ladder",
+        "player::tests::tests::the_information_key_has_nothing_to_name",
+        "player::tests::tests::the_level_the_repeat_and_both_delays_start_where_the_keys_hold_them",
+        "player::tests::tests::the_list_advances_until_the_end_and_then_per_repetition",
+        "player::tests::tests::the_load_key_has_nothing_to_caption",
+        "player::tests::tests::the_local_copy_is_drawn_where_the_item_keeps_it",
+        "player::tests::tests::the_local_copy_says_what_it_covers",
+        "player::tests::tests::the_loop_key_marks_a_then_b_then_clears",
+        "player::tests::tests::the_matroska_lists_say_what_the_file_says_about_each_track",
+        "player::tests::tests::the_panel_keeps_every_fact_the_container_states_about_the_file",
+        "player::tests::tests::the_panel_leads_with_the_name_the_container_gives_the_file",
+        "player::tests::tests::the_panel_lists_the_place_a_file_names_in_its_album",
+        "player::tests::tests::the_panel_lists_what_the_open_item_carries",
+        "player::tests::tests::the_panel_names_the_album_its_artist_its_disc_and_its_publisher",
+        "player::tests::tests::the_panel_names_the_codec_and_the_track_key_keeps_it_current",
+        "player::tests::tests::the_panel_says_what_a_picture_is_and_what_is_done_to_it",
+        "player::tests::tests::the_panel_shows_the_rating_the_matroska_file_was_given",
+        "player::tests::tests::the_panel_shows_the_rights_and_the_note_where_the_file_stated_them",
+        "player::tests::tests::the_panel_stays_until_the_key_closes_it",
+        "player::tests::tests::the_preroll_is_measured_against_the_item_it_buffers_for",
+        "player::tests::tests::the_rgb_pixels_follow_the_bundle_the_way_the_planes_do",
+        "player::tests::tests::the_settings_bundle_is_the_identity_at_vlcs_defaults",
+        "player::tests::tests::the_shuffled_list_walks_its_cycle_and_returns_its_steps",
+        "player::tests::tests::the_sliders_fold_into_the_bundle_the_way_vlcs_filter_folds_them",
+        "player::tests::tests::the_start_switches_and_the_track_numbers_count_from_one",
+        "player::tests::tests::the_stop_time_ends_the_item_it_was_given_for",
+        "player::tests::tests::the_subtitle_key_needs_a_choice_to_do_anything",
+        "player::tests::tests::the_subtitle_option_lands_on_the_track_it_names",
+        "player::tests::tests::the_track_key_needs_a_choice_to_do_anything",
+        "player::tests::tests::the_zoom_key_walks_vlcs_menu_and_stops_at_both_ends",
+        "player::tests::tests::timeline_animation_expands_reverses_and_settles",
+        "player::tests::tests::timeline_animation_has_equal_speed_across_refresh_rates",
+        "player::tests::tests::timeline_animation_position_initializes_exactly_then_tracks_new_targets",
+        "player::tests::tests::timeline_animation_starts_smoothly_after_idle",
+        "player::tests::tests::volume_walks_the_slider_and_stops_at_both_ends",
+        "player::tests::native_wave64_file_regressions::wave64_paths_and_native_factory_preserve_pcm"
+      ]
+    },
+    "src/player_ab_clock_tests.rs": {
+      "current_path": "src/player/tests/ab_clock_regressions.rs",
+      "ids": [
+        "FVID-0464"
+      ],
+      "test_names": [
+        "player::tests::ab_clock_regressions::ab_range_ending_at_native_eof_repeats_without_ending",
+        "player::tests::ab_clock_regressions::ab_subpicture_range_repeats_at_b_without_waiting_for_a_new_picture",
+        "player::tests::ab_clock_regressions::actual_loop_control_marks_current_phase_inside_one_picture",
+        "player::tests::ab_clock_regressions::exact_mp4_ab_source_pixels_intervals_seek_and_eof_control",
+        "player::tests::ab_clock_regressions::hard_stop_inside_ab_range_parks_before_the_loop_boundary",
+        "player::tests::ab_clock_regressions::valid_single_picture_ab_range_waits_for_b_and_repeats"
+      ]
+    },
+    "src/player_audio_handoff_tests.rs": {
+      "current_path": "src/player/tests/audio_handoff_regressions.rs",
+      "ids": [
+        "FVID-0458"
+      ],
+      "test_names": [
+        "player::tests::audio_handoff_regressions::exact_video_and_short_audio_source_controls",
+        "player::tests::audio_handoff_regressions::short_audio_completion_does_not_return_video_to_the_unused_startup_deadline"
+      ]
+    },
+    "src/player_audio_seek_intent_tests.rs": {
+      "current_path": "src/player/tests/audio_seek_intent_regressions.rs",
+      "ids": [
+        "FVID-0469"
+      ],
+      "test_names": [
+        "player::tests::audio_seek_intent_regressions::acknowledged_fractional_request_releases_to_quantized_actual_mp4_clock",
+        "player::tests::audio_seek_intent_regressions::exact_mp4_video_and_actual_pcm_seek_eof_control",
+        "player::tests::audio_seek_intent_regressions::paused_backward_jumps_preserve_both_offsets_and_resume_pcm",
+        "player::tests::audio_seek_intent_regressions::pending_absolute_seek_keeps_requested_transport_but_not_device_clock",
+        "player::tests::audio_seek_intent_regressions::queued_backward_jumps_preserve_both_offsets",
+        "player::tests::audio_seek_intent_regressions::queued_forward_jumps_preserve_both_offsets",
+        "player::tests::audio_seek_intent_regressions::restart_supersedes_a_blocked_seek_with_zero_transport_phase"
+      ]
+    },
+    "src/player_chapter_clock_tests.rs": {
+      "current_path": "src/player/tests/chapter_clock_regressions.rs",
+      "ids": [
+        "FVID-0465"
+      ],
+      "test_names": [
+        "player::tests::chapter_clock_regressions::exact_mp4_chapter_source_metadata_pixels_seek_and_eof_control",
+        "player::tests::chapter_clock_regressions::next_chapter_at_next_picture_start_is_not_skipped",
+        "player::tests::chapter_clock_regressions::next_chapter_inside_current_picture_is_not_skipped",
+        "player::tests::chapter_clock_regressions::paused_previous_chapter_uses_retained_media_phase",
+        "player::tests::chapter_clock_regressions::pending_seek_is_the_origin_of_the_next_chapter",
+        "player::tests::chapter_clock_regressions::pending_seek_is_the_origin_of_the_previous_chapter",
+        "player::tests::chapter_clock_regressions::previous_chapter_does_not_move_forward_within_picture"
+      ]
+    },
+    "src/player_io_clock_tests.rs": {
+      "current_path": "src/player/tests/io_clock_regressions.rs",
+      "ids": [
+        "FVID-0466"
+      ],
+      "test_names": [
+        "player::tests::io_clock_regressions::actual_missing_input_does_not_spend_a_later_media_stop_before_recovery",
+        "player::tests::io_clock_regressions::exact_mp4_io_stall_source_pixels_pts_seek_and_eof_control",
+        "player::tests::io_clock_regressions::input_recovery_clock_never_rewinds_before_the_next_picture_is_shown",
+        "player::tests::io_clock_regressions::pause_and_rate_change_during_read_wait_keep_recovery_phase_and_remaining_hold",
+        "player::tests::io_clock_regressions::real_read_stall_freezes_media_time_then_resumes_without_rewinding",
+        "player::tests::io_clock_regressions::seek_while_input_waits_keeps_the_new_target_through_preroll_and_eof",
+        "player::tests::io_clock_regressions::short_input_wait_before_buffering_keeps_the_existing_wall_clock_catchup"
+      ]
+    },
+    "src/player_jump_clock_tests.rs": {
+      "current_path": "src/player/tests/jump_clock_regressions.rs",
+      "ids": [
+        "FVID-0461"
+      ],
+      "test_names": [
+        "player::tests::jump_clock_regressions::backward_three_second_jump_uses_live_clock",
+        "player::tests::jump_clock_regressions::exact_mp4_long_picture_controls_seek_and_eof",
+        "player::tests::jump_clock_regressions::forward_three_second_jump_uses_live_clock",
+        "player::tests::jump_clock_regressions::paused_three_second_jump_uses_held_clock",
+        "player::tests::jump_clock_regressions::relative_navigation_clamps_at_native_eof_and_zero_without_changing_pause"
+      ]
+    },
+    "src/player_late_clock_tests.rs": {
+      "current_path": "src/player/tests/late_clock_regressions.rs",
+      "ids": [
+        "FVID-0463"
+      ],
+      "test_names": [
+        "player::tests::late_clock_regressions::exact_mp4_late_callback_source_pixels_seek_and_eof_control",
+        "player::tests::late_clock_regressions::late_callback_consumes_passed_stop_bound_without_presenting_future_picture",
+        "player::tests::late_clock_regressions::manual_picture_navigation_leaves_zero_stop_before_first_picture",
+        "player::tests::late_clock_regressions::pausing_and_resuming_overdue_picture_preserves_phase_at_new_rate",
+        "player::tests::late_clock_regressions::silent_clock_advances_past_stale_picture_end_during_missed_refresh"
+      ]
+    },
+    "src/player_mp4_frame_step_tests.rs": {
+      "current_path": "src/player/tests/mp4_frame_step_regressions.rs",
+      "ids": [
+        "FVID-0451"
+      ],
+      "test_names": [
+        "player::tests::mp4_frame_step_regressions::authored_mp4_native_controls_keep_exact_frames_and_seek",
+        "player::tests::mp4_frame_step_regressions::authored_paused_audio_seek_and_resume_control_keeps_exact_pcm",
+        "player::tests::mp4_frame_step_regressions::backward_after_natural_eof_pauses_on_previous_picture",
+        "player::tests::mp4_frame_step_regressions::backward_at_the_first_picture_holds_the_first_picture",
+        "player::tests::mp4_frame_step_regressions::backward_before_first_picture_shows_and_parks_first_picture",
+        "player::tests::mp4_frame_step_regressions::e_advances_exactly_one_frame_and_stays_paused",
+        "player::tests::mp4_frame_step_regressions::keyboard_bindings_preserve_forward_and_backward_intent",
+        "player::tests::mp4_frame_step_regressions::paused_frame_step_presents_ready_picture_without_future_spool_lead",
+        "player::tests::mp4_frame_step_regressions::paused_sound_does_not_block_a_frame_step_and_resumes_at_shown_picture",
+        "player::tests::mp4_frame_step_regressions::pending_step_at_eof_finishes_without_advancing_the_playlist",
+        "player::tests::mp4_frame_step_regressions::shift_e_returns_to_previous_frame_for_cfr_vfr_and_fractional_clocks"
+      ]
+    },
+    "src/player_rate_clock_tests.rs": {
+      "current_path": "src/player/tests/rate_clock_regressions.rs",
+      "ids": [
+        "FVID-0459",
+        "FVID-0460"
+      ],
+      "test_names": [
+        "player::tests::rate_clock_regressions::exact_slow_mp4_pixels_intervals_seek_and_eof_control",
+        "player::tests::rate_clock_regressions::faster_live_rate_change_keeps_phase_and_real_seek_eof",
+        "player::tests::rate_clock_regressions::silent_pause_resume_holds_phase_and_remaining_picture_even_with_paused_rate_change",
+        "player::tests::rate_clock_regressions::slower_live_rate_change_keeps_phase_and_real_seek_eof"
+      ]
+    },
+    "src/player_seek_failure_tests.rs": {
+      "current_path": "src/player/tests/seek_failure_regressions.rs",
+      "ids": [
+        "FVID-0456",
+        "FVID-0457"
+      ],
+      "test_names": [
+        "player::tests::seek_failure_regressions::current_failed_seek_clears_navigation_loading_state_after_specific_refusal",
+        "player::tests::seek_failure_regressions::fatal_current_video_refusal_parks_the_actual_audio_worker",
+        "player::tests::seek_failure_regressions::native_source_controls_keep_exact_pixels_refusal_and_recovery",
+        "player::tests::seek_failure_regressions::old_prefetch_error_does_not_poison_a_new_valid_paused_seek",
+        "player::tests::seek_failure_regressions::ordinary_valid_mp4_eof_seek_returns_the_last_picture_without_loading"
+      ]
+    },
+    "src/player_seek_phase_tests.rs": {
+      "current_path": "src/player/tests/seek_phase_regressions.rs",
+      "ids": [
+        "FVID-0462"
+      ],
+      "test_names": [
+        "player::tests::seek_phase_regressions::exact_mp4_covering_picture_pixels_pts_and_native_seek_eof_controls",
+        "player::tests::seek_phase_regressions::faster_playing_seek_preserves_requested_phase_and_remaining_picture",
+        "player::tests::seek_phase_regressions::paused_seek_and_resume_preserve_requested_phase_and_remaining_picture",
+        "player::tests::seek_phase_regressions::playing_seek_preserves_requested_phase_and_remaining_picture",
+        "player::tests::seek_phase_regressions::seek_inside_picture_reaches_the_stop_bound_from_requested_phase"
+      ]
+    },
+    "src/player_short_track_clock_tests.rs": {
+      "current_path": "src/player/tests/short_track_clock_regressions.rs",
+      "ids": [
+        "FVID-0473"
+      ],
+      "test_names": [
+        "player::tests::short_track_clock_regressions::already_ended_replacement_never_rewinds_live_video",
+        "player::tests::short_track_clock_regressions::exact_mp4_unequal_tracks_video_pcm_seek_and_eof_controls",
+        "player::tests::short_track_clock_regressions::explicit_backward_seek_releases_any_replacement_clock_floor_control",
+        "player::tests::short_track_clock_regressions::immediate_return_to_long_track_uses_the_preserved_source_phase",
+        "player::tests::short_track_clock_regressions::paused_ended_replacement_keeps_phase_and_remaining_video_hold",
+        "player::tests::short_track_clock_regressions::replacement_eof_keeps_stop_bound_and_allows_backward_recovery",
+        "player::tests::short_track_clock_regressions::silent_paused_picture_keeps_its_phase_when_selected_audio_is_already_over",
+        "player::tests::short_track_clock_regressions::sound_only_already_ended_replacement_finishes_normally_control",
+        "player::tests::short_track_clock_regressions::source_seek_endpoint_is_the_exclusive_pcm_boundary_not_the_last_sample",
+        "player::tests::short_track_clock_regressions::unexpired_replacement_uses_real_audio_clock_and_exact_pcm_control"
+      ]
+    },
+    "src/player_sound_eof_loop_tests.rs": {
+      "current_path": "src/player/tests/sound_eof_loop_regressions.rs",
+      "ids": [
+        "FVID-0468"
+      ],
+      "test_names": [
+        "player::tests::sound_eof_loop_regressions::delayed_eof_past_b_replays_exact_audio_from_a",
+        "player::tests::sound_eof_loop_regressions::eof_keeps_earlier_explicit_stop_ahead_of_loop_rewind",
+        "player::tests::sound_eof_loop_regressions::exact_authored_video_and_pcm_seek_native_eof_control",
+        "player::tests::sound_eof_loop_regressions::failed_output_drain_is_refused_without_replaying_the_worker",
+        "player::tests::sound_eof_loop_regressions::loop_b_beyond_native_end_does_not_fabricate_a_repeat",
+        "player::tests::sound_eof_loop_regressions::native_eof_at_b_replays_exact_audio_from_a",
+        "player::tests::sound_eof_loop_regressions::native_eof_preserves_a_reached_stop_without_any_loop",
+        "player::tests::sound_eof_loop_regressions::paused_native_eof_defers_loop_until_actual_resume"
+      ]
+    },
+    "src/player_sound_stop_loop_tests.rs": {
+      "current_path": "src/player/tests/sound_stop_loop_regressions.rs",
+      "ids": [
+        "FVID-0467"
+      ],
+      "test_names": [
+        "player::tests::sound_stop_loop_regressions::coincident_stop_survives_delayed_callback_past_loop_b",
+        "player::tests::sound_stop_loop_regressions::earlier_stop_survives_delayed_callback_past_loop_b",
+        "player::tests::sound_stop_loop_regressions::exact_authored_video_and_actual_pcm_seek_eof_controls",
+        "player::tests::sound_stop_loop_regressions::paused_transport_does_not_spend_stop_or_loop",
+        "player::tests::sound_stop_loop_regressions::unreached_stop_still_allows_actual_loop_seek"
+      ]
+    },
+    "src/player_stop_bound_tests.rs": {
+      "current_path": "src/player/tests/stop_bound_regressions.rs",
+      "ids": [
+        "FVID-0453"
+      ],
+      "test_names": [
+        "player::tests::stop_bound_regressions::authored_cfr_vfr_fractional_and_audio_controls_are_exact",
+        "player::tests::stop_bound_regressions::seek_after_stop_bound_resumes_an_unpaused_audio_transport",
+        "player::tests::stop_bound_regressions::seek_after_stop_bound_resumes_an_unpaused_video_transport",
+        "player::tests::stop_bound_regressions::sound_only_stop_bound_pauses_the_actual_audio_worker",
+        "player::tests::stop_bound_regressions::stop_bound_holds_the_selected_picture_during_later_repaints",
+        "player::tests::stop_bound_regressions::stop_bound_still_advances_to_a_queued_item"
+      ]
+    },
+    "src/player_stop_clock_tests.rs": {
+      "current_path": "src/player/tests/stop_clock_regressions.rs",
+      "ids": [
+        "FVID-0454",
+        "FVID-0455"
+      ],
+      "test_names": [
+        "player::tests::stop_clock_regressions::authored_cfr_vfr_fractional_and_audio_controls_are_exact",
+        "player::tests::stop_clock_regressions::completed_audio_clock_does_not_rewind_to_a_stale_startup_deadline_at_eof",
+        "player::tests::stop_clock_regressions::live_clock_does_not_spend_the_stop_bound_at_a_future_picture_end",
+        "player::tests::stop_clock_regressions::natural_eof_waits_until_the_last_picture_has_finished_without_a_stop_bound",
+        "player::tests::stop_clock_regressions::silent_native_eof_preserves_the_scheduled_last_picture_period",
+        "player::tests::stop_clock_regressions::silent_presentation_holds_the_bound_picture_for_its_remaining_period",
+        "player::tests::stop_clock_regressions::silent_stop_uses_the_current_frame_deadline_instead_of_its_future_end"
+      ]
+    },
+    "src/player_subtitle_tests.rs": {
+      "current_path": "src/player/tests/subtitle_paint_tests.rs",
+      "ids": [
+        "FVID-0160"
+      ],
+      "test_names": [
+        "player::tests::subtitle_paint_tests::subtitle_paint_centers_each_wrapped_row_inside_video",
+        "player::tests::subtitle_paint_tests::subtitle_paint_emits_black_outline_and_white_fill",
+        "player::tests::subtitle_paint_tests::subtitle_paint_native_video_seek_and_cue_end",
+        "player::tests::subtitle_paint_tests::subtitle_paint_preserves_authored_line_breaks",
+        "player::tests::subtitle_paint_tests::subtitle_paint_stays_above_visible_controls"
+      ]
+    },
+    "src/player_track_clock_tests.rs": {
+      "current_path": "src/player/tests/track_clock_regressions.rs",
+      "ids": [
+        "FVID-0470"
+      ],
+      "test_names": [
+        "player::tests::track_clock_regressions::backward_track_switch_keeps_live175ms_phase",
+        "player::tests::track_clock_regressions::ended_sound_only_track_keeps_unshifted_source_clock_control",
+        "player::tests::track_clock_regressions::exact_mp4_two_track_pcm_video_seek_and_eof_controls",
+        "player::tests::track_clock_regressions::forward_track_switch_keeps_live75ms_phase",
+        "player::tests::track_clock_regressions::negative_audio_delay_is_retained_once_during_track_switch",
+        "player::tests::track_clock_regressions::one_listed_track_does_not_replace_the_running_worker",
+        "player::tests::track_clock_regressions::paused_track_switch_keeps_phase_and_stays_silent_until_resume",
+        "player::tests::track_clock_regressions::pending_paused_video_seek_keeps_explicit_target_as_track_origin",
+        "player::tests::track_clock_regressions::positive_audio_delay_is_retained_once_during_track_switch",
+        "player::tests::track_clock_regressions::replacing_absent_sound_converts_paused_picture_phase_back_to_audio_phase",
+        "player::tests::track_clock_regressions::sound_only_track_switch_keeps_its_actual_audio_phase_control",
+        "player::tests::track_clock_regressions::stopped_track_switch_keeps_terminal_phase_in_video_and_audio_modes"
+      ]
+    },
+    "src/player_track_preroll_tests.rs": {
+      "current_path": "src/player/tests/track_preroll_regressions.rs",
+      "ids": [
+        "FVID-0471"
+      ],
+      "test_names": [
+        "player::tests::track_preroll_regressions::backward_replacement_waits_for_actual_seek_preroll",
+        "player::tests::track_preroll_regressions::exact_mp4_two_track_video_pcm_and_native_eof_controls",
+        "player::tests::track_preroll_regressions::forward_replacement_waits_for_actual_seek_preroll",
+        "player::tests::track_preroll_regressions::paused_buffer_replacement_stays_silent_until_explicit_resume",
+        "player::tests::track_preroll_regressions::ready_video_replacement_still_starts_normally_control",
+        "player::tests::track_preroll_regressions::replacement_during_real_buffering_waits_for_data",
+        "player::tests::track_preroll_regressions::sound_only_replacement_still_starts_normally_control"
+      ]
+    },
+    "src/player_track_source_lifetime_tests.rs": {
+      "current_path": "src/player/tests/track_source_lifetime_regressions.rs",
+      "ids": [
+        "FVID-0472"
+      ],
+      "test_names": [
+        "player::tests::track_source_lifetime_regressions::exact_mp4_video_and_both_audio_versions_native_controls",
+        "player::tests::track_source_lifetime_regressions::missing_source_without_live_descriptor_refuses_without_creating_device",
+        "player::tests::track_source_lifetime_regressions::moved_audio_only_source_switches_backward_without_losing_sound",
+        "player::tests::track_source_lifetime_regressions::moved_audio_only_source_switches_forward_without_losing_sound",
+        "player::tests::track_source_lifetime_regressions::moved_paused_source_remains_paused_and_resumes_the_selected_track",
+        "player::tests::track_source_lifetime_regressions::normal_switch_stops_the_old_device_before_constructing_the_new_one_control",
+        "player::tests::track_source_lifetime_regressions::refused_readmission_preserves_a_valid_memory_backed_native_worker",
+        "player::tests::track_source_lifetime_regressions::replaced_path_does_not_silently_switch_to_another_media_inode"
+      ]
+    }
+  }
+}

@@ -860,8 +860,13 @@ impl NvencSession {
         }
         self.device.handles()?;
         self.device.synchronize()?;
-        if self.initialized && !self.pending.is_empty() && !self.failed {
-            self.flush_encoder()?;
+        if self.initialized && !self.pending.is_empty() {
+            // Send EOS even after an encode error: without it the accepted
+            // pictures never become eligible for a bitstream lock and the
+            // blocking lock below waits forever. If EOS itself fails, report
+            // the error instead of entering that wait.
+            self.flush_encoder()
+                .map_err(|error| format!("NVENC cleanup could not finish queued frames: {error}"))?;
         }
         while let Some(&index) = self.pending.front() {
             // A successful EOS makes outputs eligible; blocking lock waits for

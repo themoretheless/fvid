@@ -13,8 +13,8 @@
 - All video formats (Y4M, WebM/VP9, WebM/AV1, MP4/H.264, MP4/H.265) now use GPU for color conversion
 
 **Files Modified:**
-- `src/playback_native.rs`: Y4M branch produces `RawFrame::Planar8` with separate Y/Cb/Cr planes
-- `src/playback_mp4.rs`: HEVC decode populates both IntraPicture planes and Planar8 for compatibility
+- `src/playback/video/native.rs`: Y4M branch produces `RawFrame::Planar8` with separate Y/Cb/Cr planes
+- `src/playback/video/mp4.rs`: HEVC decode populates both IntraPicture planes and Planar8 for compatibility
 
 **Technical Details:**
 - Fragment shader performs YUV→RGB with bilinear chroma upsampling
@@ -35,7 +35,7 @@
 
 **Files Modified:**
 - `crates/fvid-vt/`: Added HEVC session support
-- `src/playback_mp4.rs`: HEVC hardware decode path
+- `src/playback/video/mp4.rs`: HEVC hardware decode path
 
 **Technical Details:**
 - Hardware-accelerated H.265/HEVC decoding on macOS
@@ -55,7 +55,7 @@
 - Row N waits for row N-1 completion before processing
 
 **Files Modified:**
-- `src/codec/hevc_picture.rs`: 
+- `crates/fvid-codecs/src/codec/hevc_picture.rs`: 
   - Changed from single `reconstruct_rows()` to multi-worker `reconstruct_row()`
   - Added row synchronization with `Arc<(Mutex<usize>, Condvar)>`
   - Workers receive `(row_index, Vec<Reconstruction>)` via channel

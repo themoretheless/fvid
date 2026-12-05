@@ -19,15 +19,15 @@
         "tests/mp4_audio_metadata_admission.rs"
       ],
       "snapshots": [
-        "docs/improvements/snapshots/batch-328-pre-edit/owned_aac_export_routing.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/owned_audio_plan.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/owned_mp4_audio.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/owned_mp4_audio_export.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/owned_wave_metadata.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/native_audio_mix.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/native_audio_mix_concat.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/pcm_matroska.rs",
-        "docs/improvements/snapshots/batch-328-pre-edit/native_loudnorm.rs"
+        "docs/improvements/snapshots/batch-328-pre-edit/crates/fvid-media/src/owned_aac_export_routing.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/crates/fvid-media/src/owned_audio_plan.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/crates/fvid-media/src/owned_mp4_audio.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/crates/fvid-media/src/owned_mp4_audio_export.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/crates/fvid-media/src/owned_wave_metadata.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/src/native_audio_mix.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/src/native_audio_mix/concat.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/src/native_export/pcm_matroska.rs",
+        "docs/improvements/snapshots/batch-328-pre-edit/src/native_loudnorm.rs"
       ],
       "evidence": {
         "acceptance_before": "docs/improvements/evidence/batch-328-acceptance-before.txt",

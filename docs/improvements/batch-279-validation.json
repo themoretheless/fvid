@@ -15,12 +15,10 @@
     "related_after": "docs/improvements/evidence/batch-279-related-after.txt"
   },
   "fixtures": [
-    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/lossless-primary.mkv",
-    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/lossless-primary.mp4",
     "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/lossless-primary.y4m",
-    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/lossless-multitrack.mkv",
-    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/lossless-multitrack.mp4",
-    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/overlay-fg.y4m"
+    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/multitrack-ffv1-aac.mkv",
+    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/multitrack-avc-aac.mp4",
+    "tests/fixtures/playback-errors/lossless-overlay-multitrack-budget-parity/lossless-foreground.y4m"
   ],
   "tests": [
     "tests/lossless_overlay_multitrack_budget_parity_regressions.rs",

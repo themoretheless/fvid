@@ -1,0 +1,36 @@
+     Running tests/video_reader_regressions.rs (target/debug/deps/video_reader_regressions-c4ce87541eb47396)
+
+running 3 tests
+test matroska_inband_hevc_opens_before_parameter_sets_arrive ... FAILED
+test mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind ... FAILED
+test matroska_reordered_packed_frames_enforce_queue_budget ... FAILED
+
+failures:
+
+---- matroska_inband_hevc_opens_before_parameter_sets_arrive stdout ----
+
+thread 'matroska_inband_hevc_opens_before_parameter_sets_arrive' (7069148) panicked at tests/video_reader_regressions.rs:64:6:
+called `Result::unwrap()` on an `Err` value: Invalid("HEVC configuration has no parameter-set pair")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind stdout ----
+
+thread 'mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind' (7069150) panicked at tests/video_reader_regressions.rs:88:5:
+assertion `left == right` failed
+  left: Some((0, 25))
+ right: None
+
+---- matroska_reordered_packed_frames_enforce_queue_budget stdout ----
+
+thread 'matroska_reordered_packed_frames_enforce_queue_budget' (7069149) panicked at tests/video_reader_regressions.rs:46:26:
+tight queue_budget must reject queued PackedPlanar frames
+
+
+failures:
+    matroska_inband_hevc_opens_before_parameter_sets_arrive
+    matroska_reordered_packed_frames_enforce_queue_budget
+    mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test video_reader_regressions`

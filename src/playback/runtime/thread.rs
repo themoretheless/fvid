@@ -20,7 +20,7 @@ use std::{
         },
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Presentation slack the queue holds, matching the `LEAD` the audio thread
@@ -508,21 +508,28 @@ impl Playback {
 impl Drop for Playback {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Stop);
+        let deadline = Instant::now() + Duration::from_secs(2);
         if let Some(thread) = self.decoder.take() {
-            while !thread.is_finished() {
+            while !thread.is_finished() && Instant::now() < deadline {
                 while self.events.try_recv().is_ok() {}
                 thread::sleep(Duration::from_micros(200));
             }
-            let _ = thread.join();
+            if thread.is_finished() {
+                let _ = thread.join();
+            }
+            // A decoder blocked in a read from a stalled mount cannot be
+            // interrupted by the stop flag. Detach it rather than hanging the
+            // window/process forever; its reader is released when the read
+            // finally returns.
         }
-        // The converter may be blocked handing over a frame; keep draining
-        // until it has seen the closed stage channel and exited.
         if let Some(thread) = self.converter.take() {
-            while !thread.is_finished() {
+            while !thread.is_finished() && Instant::now() < deadline {
                 while self.events.try_recv().is_ok() {}
                 thread::sleep(Duration::from_millis(1));
             }
-            let _ = thread.join();
+            if thread.is_finished() {
+                let _ = thread.join();
+            }
         }
     }
 }

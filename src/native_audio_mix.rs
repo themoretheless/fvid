@@ -751,7 +751,7 @@ pub fn mix_audio_with_controls(
     output.flush()?;
     output.get_ref().sync_all()?;
     drop(output);
-    std::fs::hard_link(&output_path, destination)?;
+    crate::publish::publish_file(&output_path, destination)?;
     event.done = true;
     if let Some(hook) = &controls.progress {
         hook.emit(event);
@@ -1104,7 +1104,7 @@ pub fn merge_audio_with_controls(
     output.flush()?;
     output.get_ref().sync_all()?;
     drop(output);
-    std::fs::hard_link(&output_path, destination)?;
+    crate::publish::publish_file(&output_path, destination)?;
     event.done = true;
     if let Some(hook) = &controls.progress {
         hook.emit(event);

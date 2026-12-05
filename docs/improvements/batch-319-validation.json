@@ -9,7 +9,7 @@
     "docs/improvements/snapshots/batch-319-pre-edit/crates/fvid-media/src/owned_adts_remux.rs",
     "docs/improvements/snapshots/batch-319-pre-edit/crates/fvid-media/src/owned_concat.rs",
     "docs/improvements/snapshots/batch-319-pre-edit/crates/fvid-media/src/owned_mp4_remux.rs",
-    "docs/improvements/snapshots/batch-319-pre-edit/src/container/mp4_write.rs",
+    "docs/improvements/snapshots/batch-319-pre-edit/src/mp4_write.rs",
     "docs/improvements/snapshots/batch-319-pre-edit/src/native_export.rs",
     "docs/improvements/snapshots/batch-319-pre-edit/src/native_plan.rs"
   ],

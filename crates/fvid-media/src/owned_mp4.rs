@@ -953,7 +953,7 @@ impl<R: Read + Seek> Mp4Reader<R> {
             if ordinal >= limits.tracks {
                 return Err(invalid("MP4 track limit exceeded"));
             }
-            let Some((track, flags, duration, represented, padding)) = parse_track(atom.data, &mdats, remaining, fragmented, quicktime_brand, &mut track_ids, &mut refused)?
+            let Some((track, flags, duration, represented, padding)) = parse_track(atom.data, &mdats, remaining, limits.metadata_bytes, fragmented, quicktime_brand, &mut track_ids, &mut refused)?
             else {
                 skipped += 1;
                 continue;
@@ -1397,6 +1397,28 @@ impl<R: Read + Seek> Mp4Reader<R> {
                 return Err(invalid("MP4 mpod references unavailable track"));
             }
             let count = track.samples.len();
+            // Reserve the event array before reading any OD sample. The old
+            // loop called `timeline.heap_bytes()` twice per sample, which is
+            // linear in the events already collected, so a tiny file with many
+            // OD samples took quadratic time before the metadata budget could
+            // stop it. Account the fixed event capacity up front and keep a
+            // running total below; `count` is bounded by the sample limit.
+            let event_bytes = count
+                .checked_mul(std::mem::size_of::<od::Event>())
+                .ok_or_else(|| invalid("MP4 OD index allocation overflow"))?;
+            let initial = timeline
+                .heap_bytes()
+                .map_err(|e| invalid(&e))?
+                .checked_add(event_bytes)
+                .ok_or_else(|| invalid("MP4 OD index size overflow"))?;
+            if initial > self.limits.metadata_bytes {
+                return Err(invalid("MP4 OD index exceeds metadata budget"));
+            }
+            timeline
+                .events
+                .try_reserve_exact(count)
+                .map_err(|_| invalid("MP4 OD event allocation failed"))?;
+            let mut timeline_heap = timeline.heap_bytes().map_err(|e| invalid(&e))?;
             let mut state = od::State::default();
             let mut packet = Vec::new();
             for sample in 0..count {
@@ -1417,15 +1439,10 @@ impl<R: Read + Seek> Mp4Reader<R> {
                 if self.packet_bit_len(index, sample)? != stamp.size as usize * 8 {
                     return Err(invalid("MP4 OD access unit is not byte aligned"));
                 }
+                let before_heap = state.heap_bytes().map_err(|e| invalid(&e))?;
                 let before = retained
-                    .checked_add(timeline.heap_bytes().map_err(|e| invalid(&e))?)
-                    .and_then(|v| {
-                        state
-                            .heap_bytes()
-                            .ok()
-                            .and_then(|h| h.checked_mul(2))
-                            .and_then(|h| v.checked_add(h))
-                    })
+                    .checked_add(timeline_heap)
+                    .and_then(|v| before_heap.checked_mul(2).and_then(|h| v.checked_add(h)))
                     .and_then(|v| v.checked_add(stamp.size as usize))
                     .ok_or_else(|| invalid("MP4 OD index size overflow"))?;
                 if before > self.limits.metadata_bytes {
@@ -1435,27 +1452,25 @@ impl<R: Read + Seek> Mp4Reader<R> {
                 state
                     .apply(&packet, &timeline.references)
                     .map_err(|e| invalid(&e))?;
-                let heap = state.heap_bytes().map_err(|e| invalid(&e))?;
+                let state_heap = state.heap_bytes().map_err(|e| invalid(&e))?;
                 let next = retained
-                    .checked_add(timeline.heap_bytes().map_err(|e| invalid(&e))?)
-                    .and_then(|v| heap.checked_mul(2).and_then(|h| v.checked_add(h)))
+                    .checked_add(timeline_heap)
+                    .and_then(|v| state_heap.checked_mul(2).and_then(|h| v.checked_add(h)))
                     .and_then(|v| v.checked_add(packet.capacity()))
-                    .and_then(|v| v.checked_add(std::mem::size_of::<od::Event>()))
                     .ok_or_else(|| invalid("MP4 OD index size overflow"))?;
                 if next > self.limits.metadata_bytes {
                     return Err(invalid("MP4 OD index exceeds metadata budget"));
                 }
-                timeline
-                    .events
-                    .try_reserve_exact(1)
-                    .map_err(|_| invalid("MP4 OD event allocation failed"))?;
                 timeline.events.push(od::Event {
                     pts: stamp.pts,
                     state: state.clone(),
                 });
+                timeline_heap = timeline_heap
+                    .checked_add(state_heap)
+                    .ok_or_else(|| invalid("MP4 OD index size overflow"))?;
             }
             retained = retained
-                .checked_add(timeline.heap_bytes().map_err(|e| invalid(&e))?)
+                .checked_add(timeline_heap)
                 .ok_or_else(|| invalid("MP4 OD index size overflow"))?;
             self.object_timelines
                 .try_reserve_exact(1)
@@ -2187,6 +2202,7 @@ fn parse_track(
     data: &[u8],
     mdats: &[Range<u64>],
     limit: usize,
+    metadata_limit: usize,
     fragmented: bool,
     quicktime: bool,
     track_ids: &mut Vec<u32>,
@@ -2373,7 +2389,7 @@ fn parse_track(
     // A fragmented track may still carry initial samples in `moov/stbl` before
     // `moof` fragments append to the same track (ISO/IEC 14496-12:2015, 8.8.4),
     // and even an empty init `stbl` must pass structural validation.
-    let Some(index) = sample_index(&stbl, &result.codec, result.channels, &result.sample_descriptions, mdats, limit, fragmented)? else {
+    let Some(index) = sample_index(&stbl, &result.codec, result.channels, &result.sample_descriptions, mdats, limit, metadata_limit, fragmented)? else {
         return Ok(None);
     };
     // STTS validation already confines zero deltas to its final run. After
@@ -2804,6 +2820,7 @@ fn sample_index(
     descriptions: &[SampleDescription],
     mdats: &[Range<u64>],
     limit: usize,
+    metadata_limit: usize,
     fragmented: bool,
 ) -> Result<Option<SampleIndex>> {
     // Only interpreted sample tables have these reserved flag fields. Keep
@@ -2921,7 +2938,7 @@ fn sample_index(
         && (changing_units
             || fragmented || timing.len() != 1 || optional(stbl,b"ctts")?.is_some() || optional(stbl,b"stss")?.is_some())
     {
-        return changing_mace_index(stbl, descriptions, count, timing, mdats, limit, size_at).map(Some);
+        return changing_mace_index(stbl, descriptions, count, timing, mdats, limit, metadata_limit, size_at).map(Some);
     }
     // Everything the compact form would have to guess is a table it refuses to
     // read alongside it: varying sizes, a second frame length, a composition
@@ -2956,7 +2973,7 @@ fn sample_index(
         mace_block(codec, channels)
     };
     let Some((samples_per_unit, bytes_per_unit)) = unit else {
-        return expanded_index(stbl, codec, descriptions, count, timing, limit, size_at, mdats);
+        return expanded_index(stbl, codec, descriptions, count, timing, limit, metadata_limit, size_at, mdats);
     };
     if bytes_per_unit == 0 { return Err(invalid("zero MP4 sample size")); }
     if timing.len() == 1 && optional(stbl, b"ctts")?.is_none() && optional(stbl, b"stss")?.is_none()
@@ -2988,7 +3005,7 @@ fn sample_index(
         }
         return Ok(Some(index));
     }
-    expanded_index(stbl, codec, descriptions, count, timing, limit, size_at, mdats)
+    expanded_index(stbl, codec, descriptions, count, timing, limit, metadata_limit, size_at, mdats)
 }
 
 /// QuickTime MACE counts six decoded samples per encoded block; other entries
@@ -3000,8 +3017,15 @@ fn changing_mace_index(
     timing: Vec<(usize, u32)>,
     mdats: &[Range<u64>],
     limit: usize,
+    metadata_limit: usize,
     size_at: impl Fn(usize) -> Result<u32>,
 ) -> Result<SampleIndex> {
+    let index_bytes = count
+        .checked_mul(std::mem::size_of::<Sample>())
+        .ok_or_else(|| invalid("MP4 sample index size overflow"))?;
+    if index_bytes > metadata_limit {
+        return Err(invalid("MP4 sample index exceeds metadata budget"));
+    }
     let geometry = |d: u32| {
         mace_block(
             &descriptions[d as usize - 1].codec,
@@ -3166,6 +3190,7 @@ fn expanded_index(
     count: usize,
     timing: Vec<(usize, u32)>,
     limit: usize,
+    metadata_limit: usize,
     size_at: impl Fn(usize) -> Result<u32>,
     mdats: &[Range<u64>],
 ) -> Result<Option<SampleIndex>> {
@@ -3179,6 +3204,12 @@ fn expanded_index(
             return Ok(None);
         }
         return Err(invalid("MP4 sample count exceeds budget"));
+    }
+    let index_bytes = count
+        .checked_mul(std::mem::size_of::<Sample>())
+        .ok_or_else(|| invalid("MP4 sample index size overflow"))?;
+    if index_bytes > metadata_limit {
+        return Err(invalid("MP4 sample index exceeds metadata budget"));
     }
     let mut samples = Vec::new();
     samples
@@ -4609,5 +4640,24 @@ mod tests {
         );
         // And the same take whole is what all four of those bytes came from.
         assert!(demux(FRAG_AUDIO).is_ok());
+    }
+
+
+    #[test]
+    fn expanded_index_is_budgeted_before_the_sample_vector_is_allocated() {
+        let error = super::expanded_index(
+            &[],
+            b"mp4a",
+            &[],
+            1_000_000,
+            vec![(0, 1)],
+            1_000_000,
+            1 << 20,
+            |_| Ok(4),
+            &[],
+        )
+        .err()
+        .expect("a 40 MiB index cannot fit a 1 MiB metadata budget");
+        assert!(error.to_string().contains("metadata budget"), "{error}");
     }
 }

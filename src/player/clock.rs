@@ -591,6 +591,11 @@ impl Player {
                 audio.pause();
             }
         } else {
+            // A resume abandons any pending frame-step request. Leaving `step`
+            // set let the first presented picture park the decoder again while
+            // `paused` stayed false, so the player looked like it was playing but
+            // stopped producing frames.
+            self.step = 0;
             playback.play();
             if !self.buffering && let Some(audio) = &self.audio {
                 audio.play();
@@ -649,6 +654,7 @@ impl Player {
             (None, None) => return,
         }
         self.audio_ended = false;
+        self.step = 0;
         self.queued = None;
         self.deferred_event = None;
         self.buffering = true;

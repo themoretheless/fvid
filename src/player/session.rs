@@ -137,8 +137,14 @@ pub(super) fn prepare_source(path: &Path, cancelled: &std::sync::atomic::AtomicB
     if cancelled.load(std::sync::atomic::Ordering::Acquire) {
         return Err(std::io::ErrorKind::Interrupted.into());
     }
-    // Large files get a bounded local lead even on a fast source.
-    let spool = crate::playback_spool::Spool::adaptive(path)?;
+    // Large files get a bounded local lead even on a fast source. A full or
+    // unwritable temporary directory must not make a readable media file
+    // unplayable: fall back to the plain source when the spool cannot be
+    // reserved, just as `Source::open` does for a slow source.
+    let spool = match crate::playback_spool::Spool::adaptive(path) {
+        Ok(spool) => spool,
+        Err(_) => return Ok((crate::playback_spool::Source::Plain(std::fs::File::open(path)?), None)),
+    };
     let handle = spool.handle();
     handle.prioritize(0);
     Ok((crate::playback_spool::Source::Spooled(spool), Some(handle)))
@@ -495,10 +501,10 @@ impl Player {
         }
         self.open_stage("Чтение индекса и первого кадра");
         let has_start_bound = self.bounds.start.is_some();
-        let video = NativeReader::without_memory_limit(BufReader::with_capacity(
-            crate::playback_spool::READ_AHEAD,
-            source,
-        ))
+        let video = NativeReader::new(
+            BufReader::with_capacity(crate::playback_spool::READ_AHEAD, source),
+            crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
+        )
         .and_then(|mut reader| {
             #[cfg(all(target_os = "macos", feature = "videotoolbox"))]
             if self.shared_surfaces { reader.enable_shared_surfaces()?; }

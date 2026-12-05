@@ -364,7 +364,7 @@ fn write_pcm_wave<const WIDTH: usize, F: FnMut() -> Result<()>>(
     check()?;
     // A hard link atomically refuses a concurrently created destination.
     // Never fall back to rename, which can overwrite it on Unix.
-    std::fs::hard_link(&temporary.0, destination).map_err(|e| format!("publish WAV: {e}"))
+    crate::owned_publish::publish_file(&temporary.0, destination).map_err(|e| format!("publish WAV: {e}"))
 }
 
 #[cfg(test)]

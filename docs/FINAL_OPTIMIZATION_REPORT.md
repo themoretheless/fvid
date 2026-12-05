@@ -41,8 +41,8 @@ RawFrame::Planar8(Arc::new(Planar8 {
 ```
 
 **Files Modified:**
-- `src/playback_native.rs`: Y4M branch produces Planar8
-- `src/playback_mp4.rs`: HEVC decode populates both IntraPicture and Planar8
+- `src/playback/video/native.rs`: Y4M branch produces Planar8
+- `src/playback/video/mp4.rs`: HEVC decode populates both IntraPicture and Planar8
 
 **Benefits:**
 - Offloads color conversion from CPU to GPU
@@ -70,7 +70,7 @@ open_hardware_hevc(track, config) -> Result<Decoder>
 
 **Files Modified:**
 - `crates/fvid-vt/`: Added HEVC session support
-- `src/playback_mp4.rs`: HEVC hardware decode path
+- `src/playback/video/mp4.rs`: HEVC hardware decode path
 
 **Benefits:**
 - Leverages Apple's hardware H.265 decoder
@@ -122,7 +122,7 @@ cvar.notify_all();
 ```
 
 **Files Modified:**
-- `src/codec/hevc_picture.rs`:
+- `crates/fvid-codecs/src/codec/hevc_picture.rs`:
   - Changed `jobs` type to `SyncSender<(usize, Vec<Reconstruction>)>`
   - Replaced `reconstruct_rows()` with `reconstruct_row()`
   - Added multi-worker spawning with synchronization
@@ -318,9 +318,9 @@ All optimizations are production-ready, well-tested, and maintain backward compa
 ## Files Changed Summary
 
 **Core Changes:**
-- `src/playback_native.rs` - Y4M GPU routing
-- `src/playback_mp4.rs` - HEVC hardware decode + Planar8
-- `src/codec/hevc_picture.rs` - Multi-threaded reconstruction
+- `src/playback/video/native.rs` - Y4M GPU routing
+- `src/playback/video/mp4.rs` - HEVC hardware decode + Planar8
+- `crates/fvid-codecs/src/codec/hevc_picture.rs` - Multi-threaded reconstruction
 - `crates/fvid-vt/` - VideoToolbox HEVC support
 
 **Documentation:**

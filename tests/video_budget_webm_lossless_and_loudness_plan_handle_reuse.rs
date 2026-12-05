@@ -63,34 +63,30 @@ fn video_budget_webm_lossless_and_loudness_plan_reuse_handles() {
 
     // 2. FVID-0991 & FVID-0992: WebM lossless validation/export and video packet budget
     let mp4_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/playback-errors/avc-aac-edts-hold.mp4");
+        .join("tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4");
     let opts = fvid::media::CopyOptions::default();
-    if mp4_path.exists() {
-        let mkv_path = temp_dir.join("remux.mkv");
-        fvid::media::remux(&mp4_path, &mkv_path, &opts).expect("remux to mkv");
-        let lossless_plan = fvid::media::plan_transcode_lossless(
-            &mkv_path,
-            &fvid::media::LosslessTransform::default(),
-            &opts,
-            None,
-        )
-        .expect("plan transcode lossless on mkv");
-        assert_eq!(lossless_plan.command, "transcode-lossless");
-    }
+    let mkv_path = temp_dir.join("remux.mkv");
+    fvid::media::remux(&mp4_path, &mkv_path, &opts).expect("remux to mkv");
+    let lossless_plan = fvid::media::plan_transcode_lossless(
+        &mkv_path,
+        &fvid::media::LosslessTransform::default(),
+        &opts,
+        None,
+    )
+    .expect("plan transcode lossless on mkv");
+    assert_eq!(lossless_plan.command, "transcode-lossless");
 
     // 3. FVID-0993: loudness_plan_and_channels_with_options via plan_loudness
     let loudness_plan = fvid::media::plan_loudness(&mka_a, &opts).expect("plan loudness");
     assert_eq!(loudness_plan.command, "loudness");
 
     // 4. FVID-0994: finish_trim_aac_plan via trim_audio_with_options
-    if mp4_path.exists() {
-        let mut trim_opts = fvid::media::CopyOptions::default();
-        trim_opts.streams = vec![1];
-        let trim_plan =
-            fvid::native_plan::trim_audio_with_options(&mp4_path, 0, 100_000, &trim_opts)
-                .expect("trim audio plan");
-        assert_eq!(trim_plan.command, "trim");
-    }
+    let mut trim_opts = fvid::media::CopyOptions::default();
+    trim_opts.streams = vec![1];
+    let trim_plan =
+        fvid::native_plan::trim_audio_with_options(&mp4_path, 0, 20_000, &trim_opts)
+            .expect("trim audio plan");
+    assert_eq!(trim_plan.command, "trim");
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }

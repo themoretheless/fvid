@@ -536,6 +536,7 @@ impl<R: Read + Seek> WebmReader<R> {
                         let mut disposition = 1i32;
                         let mut enabled = None;
                         let mut default_seen = false;
+                        let mut video_seen = false;
                         let mut language_present = false;
                         let mut legacy_language = None;
                         let mut older = String::new();
@@ -611,6 +612,17 @@ impl<R: Read + Seek> WebmReader<R> {
                                     track.codec_private = bytes(&mut *reader, f, 1 << 20)?;
                                 }
                                 0xe0 => {
+                                    if video_seen {
+                                        return Err(invalid("duplicate WebM video settings"));
+                                    }
+                                    video_seen = true;
+                                    // A repeated Video block used to leave the
+                                    // crop from the first block next to the
+                                    // dimensions of the second, so `visible()`
+                                    // subtracted a border larger than the
+                                    // picture (debug panic, wrapped geometry in
+                                    // release).
+                                    track.crop = [0; 4];
                                     let mut drawn = (0, 0);
                                     // A display size is only in pixels while
                                     // `DisplayUnit` says so; counted lines or
@@ -1745,6 +1757,54 @@ mod tests {
         assert_eq!(reader.tracks[0].visible(), (16, 8));
         assert_eq!(reader.packets[0].pts_ns, 3_000_000);
         assert_eq!(reader.read_packet(0).unwrap(), [0x82, 0x49]);
+    }
+
+    #[test]
+    fn repeated_video_does_not_leave_a_crop_larger_than_the_picture() {
+        fn atom(id: &[u8], data: &[u8]) -> Vec<u8> {
+            assert!(data.len() < 127);
+            [id, &[0x80 | data.len() as u8], data].concat()
+        }
+        let first = atom(
+            &[0xe0],
+            &[
+                atom(&[0xb0], &[100]),
+                atom(&[0xba], &[100]),
+                atom(&[0x54, 0xcc], &[10]),
+                atom(&[0x54, 0xdd], &[10]),
+                atom(&[0x54, 0xbb], &[10]),
+                atom(&[0x54, 0xaa], &[10]),
+            ]
+            .concat(),
+        );
+        let second = atom(
+            &[0xe0],
+            &[
+                atom(&[0xb0], &[5]),
+                atom(&[0xba], &[5]),
+                atom(&[0x54, 0xcc], &[10]),
+                atom(&[0x54, 0xdd], &[10]),
+            ]
+            .concat(),
+        );
+        let track = atom(
+            &[0xae],
+            &[
+                atom(&[0xd7], &[1]),
+                atom(&[0x83], &[1]),
+                atom(&[0x86], b"V_VP9"),
+                first,
+                second,
+            ]
+            .concat(),
+        );
+        let tracks = atom(&[0x16, 0x54, 0xae, 0x6b], &track);
+        let header = atom(&[0x1a, 0x45, 0xdf, 0xa3], &atom(&[0x42, 0x82], b"webm"));
+        let file = [header, vec![0x18, 0x53, 0x80, 0x67, 0xff], tracks].concat();
+        let error = WebmReader::open(Cursor::new(file), Limits::default())
+            .err()
+            .expect("duplicate Video is not a valid track");
+        assert!(error.to_string().contains("duplicate WebM video"));
     }
 }
 

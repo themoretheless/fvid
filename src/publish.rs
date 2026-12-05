@@ -6,11 +6,12 @@ use std::path::Path;
 /// Publish `temporary` as `destination` without clobbering an existing file.
 ///
 /// Prefers `hard_link` then unlinks the temporary name. When hard links are
-/// unavailable (cross-volume paths, FAT, some network filesystems), falls back
-/// to `rename`. Rename still respects a prior no-clobber check but is not the
-/// same atomic visibility guarantee as a same-volume hard-link publish.
+/// unavailable (FAT/exFAT, many SMB shares), falls back to the platform's
+/// no-replace rename, and finally to a copy into a reserved destination. The
+/// copy keeps the no-clobber guarantee but not atomic visibility.
 ///
-/// On success the temporary path no longer names the payload (removed or renamed).
+/// On success the temporary path no longer names the payload (removed, renamed
+/// or copied).
 pub fn publish_file(temporary: &Path, destination: &Path) -> io::Result<()> {
     match fs::hard_link(temporary, destination) {
         Ok(()) => {

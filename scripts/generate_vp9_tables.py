@@ -66,4 +66,4 @@ for name, dims in tables.items():
     ty = 'i16' if name == 'subpel_filters' else 'u16' if '_scan_' in name or '_qlookup' in name else 'u8'
     for d in reversed(dims): ty = f'[{ty}; {d}]'
     output += f'pub const {name.upper()}: {ty} = {value};\n'
-Path('src/codec/vp9_tables.rs').write_text(output)
+Path('crates/fvid-codecs/src/codec/vp9_tables.rs').write_text(output)

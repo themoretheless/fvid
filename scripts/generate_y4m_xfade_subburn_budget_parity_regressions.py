@@ -76,7 +76,7 @@ fn main() {
 }
 '''
             .replace("FRAME", str(ROOT / "crates/fvid-media/src/owned_frame.rs"))
-            .replace("ENCODER", str(ROOT / "crates/fvid-media/src/owned_ffv1_encoder_impl.rs"))
+            .replace("ENCODER", str(ROOT / "crates/fvid-media/src/owned_ffv1_encoder.rs"))
         )
         src = temp_dir / "gen.rs"
         bin_path = temp_dir / "gen"

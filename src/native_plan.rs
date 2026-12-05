@@ -1232,6 +1232,19 @@ pub(crate) fn trim_audio_with_options_and_cached_info(
     options: &fvid_media::CopyOptions,
     cached_info: Option<&crate::native_media::AudioSourceInfo>,
 ) -> Result<MediaPlan> {
+    if options.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
+        return Err("media operation cancelled".into());
+    }
+    if options.max_packet_bytes == 0 {
+        return Err("packet byte limit must be positive".into());
+    }
+    if options.max_packets == Some(0) {
+        return Err("packet work limit requires at least one packet".into());
+    }
+    if options.max_controlled_bytes == Some(0) {
+        return Err("controlled memory limit must be positive".into());
+    }
+    fvid_media::owned_budget::check_rss_budget(options)?;
     let selected = options.streams.first().copied();
     let interval = (from >= 0 && to > from).then(|| {
         (
@@ -1351,11 +1364,8 @@ fn finish_trim_aac_plan(
     cached_info: Option<&crate::native_media::AudioSourceInfo>,
     options: &fvid_media::CopyOptions,
 ) -> Result<MediaPlan> {
-    let is_adts = match cached_info {
-        Some(info) => info.max_packet_and_index_bytes.is_none(),
-        None => crate::native_export::is_adts_source(source).map_err(|e| e.to_string())?,
-    };
-    if is_adts {
+    // The cached memory estimate is optional for both container AAC and ADTS.
+    if crate::native_export::is_adts_source(source).map_err(|e| e.to_string())? {
         return trim_adts_with_options(source,from,to,options);
     }
     let mut scoped = options.clone();

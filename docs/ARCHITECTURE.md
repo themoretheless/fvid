@@ -123,7 +123,7 @@ Errors: `InvalidInput`, `UnsupportedCapability`, `BudgetExceeded`, `CorruptPacke
 
 Собираем per-node compute/wait time, queue bytes/time, CPU↔GPU transfer bytes, materialization count, live dropped/late frames, peak controlled memory, cancellation/drain time. События имеют версию схемы. Логи не вызывают блокировку аудиоколбэка; экспорт телеметрии работает вне критического пути. Метрики можно отключить, overhead измеряется.
 
-Для файлового output: staging во временный файл с `create_new(true)` в том же каталоге, `flush` + `sync_all`, атомарная no-clobber публикация через `fvid_platform::rename_noreplace` (`renamex_np(RENAME_EXCL)` на macOS, `renameat2(RENAME_NOREPLACE)` на Linux, `MoveFileExW` без `MOVEFILE_REPLACE_EXISTING` на Windows) и синхронизация родительского каталога на Unix. Существующий целевой файл никогда не перезаписывается.
+Для файлового output: staging во временный файл с `create_new(true)` в том же каталоге, `flush` + `sync_all`, no-clobber публикация через `fvid_platform::rename_noreplace` (`renamex_np(RENAME_EXCL)` на macOS, `renameat2(RENAME_NOREPLACE)` на Linux, `MoveFileExW` без `MOVEFILE_REPLACE_EXISTING` на Windows); если ФС не поддерживает ни hard link, ни no-replace rename, выполняется копия в зарезервированное имя без перезаписи. Существующий целевой файл никогда не перезаписывается.
 
 ## Откуда перенимаем решения
 

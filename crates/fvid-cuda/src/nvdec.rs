@@ -415,6 +415,9 @@ impl NvdecSession {
         {
             return Err("NVDEC mapping requires a live decoder and valid picture index".into());
         }
+        if self.mapped.iter().any(|entry| entry.2 == picture) {
+            return Err("NVDEC picture is already mapped".into());
+        }
         if self.mapped.len() >= self.output_surfaces as usize {
             return Err("NVDEC mapped output capacity is exhausted".into());
         }
@@ -467,7 +470,7 @@ impl NvdecSession {
             .position(|entry| entry.0 == slot)
             .ok_or("NVDEC mapped slot is absent or already released")?;
         self.device.handles()?;
-        self.device.synchronize()?;
+        self.device.synchronize_context()?;
         release_mapping(&mut self.mapped[index].1, |pointer| {
             // SAFETY: Tracked live mapping; consumer work must be completed.
             unsafe { (self.unmap)(self.decoder, pointer) }
@@ -481,7 +484,7 @@ impl NvdecSession {
             return Ok(());
         }
         self.device.handles()?;
-        self.device.synchronize()?;
+        self.device.synchronize_context()?;
         let mut unmap_err = None;
         for (_, pointer, _) in &mut self.mapped {
             if let Err(err) = release_mapping(pointer, |pointer| {

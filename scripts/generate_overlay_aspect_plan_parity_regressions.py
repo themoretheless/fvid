@@ -32,6 +32,22 @@ OUT = ROOT / "tests/fixtures/playback-errors/overlay-aspect-plan-parity"
 def encode_ffv1_packets() -> list[bytes]:
     with tempfile.TemporaryDirectory(prefix="fvid-overlay-aspect-gen-") as temp:
         temp_dir = Path(temp)
+        # The encoder module grew public API that needs fvid-control and
+        # fvid-media-info. The fixture generator only needs the pure encoder
+        # core up to `encode_y4m`; strip those outer dependencies and let the
+        # harness provide `Result`/`invalid`, as it already did before the split.
+        encoder = (ROOT / "crates/fvid-media/src/owned_ffv1_encoder.rs").read_text()
+        encoder = encoder.split("/// Stream supported Y4M transforms", 1)[0]
+        encoder = "\n".join(
+            line
+            for line in encoder.splitlines()
+            if not line.startswith("//!")
+            and not line.startswith("use crate::owned_frame::GeometryFrame;")
+            and not line.startswith("pub use fvid_control")
+            and not line.startswith("use fvid_control")
+        )
+        encoder_path = temp_dir / "encoder.rs"
+        encoder_path.write_text(encoder, encoding="utf-8")
         code = (
             '''
 #[path="FRAME"] mod owned_frame;
@@ -60,12 +76,18 @@ fn main() {
 }
 '''
             .replace("FRAME", str(ROOT / "crates/fvid-media/src/owned_frame.rs"))
-            .replace("ENCODER", str(ROOT / "crates/fvid-media/src/owned_ffv1_encoder_impl.rs"))
+            .replace("ENCODER", str(encoder_path))
         )
         src = temp_dir / "gen.rs"
         bin_path = temp_dir / "gen"
         src.write_text(code, encoding="utf-8")
-        subprocess.run(["rustc", "--edition=2024", str(src), "-o", str(bin_path)], check=True)
+        compile = subprocess.run(
+            ["rustc", "--edition=2024", str(src), "-o", str(bin_path)],
+            capture_output=True,
+            text=True,
+        )
+        if compile.returncode != 0:
+            raise RuntimeError(compile.stderr)
         subprocess.run([str(bin_path), str(temp_dir)], check=True)
         return [(temp_dir / f"pkt-{idx}.bin").read_bytes() for idx in range(2)]
 

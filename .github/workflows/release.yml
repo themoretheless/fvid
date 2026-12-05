@@ -19,7 +19,7 @@ jobs:
   release:
     name: Tag and GitHub Release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     outputs:
       tag: ${{ steps.package.outputs.tag }}
 
@@ -33,6 +33,9 @@ jobs:
         uses: themoretheless/.github/.github/actions/setup-rust@a6c40a906bc786a3668362d270ca95212b5bffce # v1
         with:
           rust-toolchain: "1.98.1"
+
+      - name: ALSA headers for the player test
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
 
       - name: Resolve package version
         id: package
@@ -67,6 +70,8 @@ jobs:
           PY
           python3 scripts/check_native_dependencies.py --offline
           cargo check --locked
+          cargo test --locked --no-default-features --features player --lib
+          cargo test --locked --test suite_core_1
 
       - name: Create tag and GitHub Release
         uses: themoretheless/.github/.github/actions/create-github-release@a6c40a906bc786a3668362d270ca95212b5bffce # v1

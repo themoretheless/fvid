@@ -335,3 +335,24 @@ fn od_context_wave_gain_crop_and_resampling_match_separate_transport() {
         assert!(output[0] == output[1], "{} transformed PCM", c["name"]);
     }
 }
+
+/// A 64 KiB MP4 with 32 000 two-byte OD samples. The old index loop asked
+/// `Timeline::heap_bytes()` for every sample and grew quadratically; this
+/// fixture took ~20 s in a debug build and now opens in well under a second.
+#[test]
+fn od_index_of_many_samples_is_linear_and_budgeted() {
+    let started = std::time::Instant::now();
+    let reader = fvid_media::owned_mp4::Mp4Reader::open_indexed(
+        std::io::Cursor::new(
+            &include_bytes!("fixtures/playback-errors/mp4-od-quadratic.mp4")[..],
+        ),
+        Default::default(),
+    )
+    .expect("the OD fixture is indexed");
+    assert_eq!(reader.tracks()[0].samples.len(), 32_000);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "OD index took {:?}",
+        started.elapsed()
+    );
+}

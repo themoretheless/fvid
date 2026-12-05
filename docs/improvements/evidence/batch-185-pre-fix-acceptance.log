@@ -1,0 +1,17 @@
+     Running tests/ogg_framing_track.rs (target/debug/deps/ogg_framing_track-db8b96699e2ef68b)
+
+running 1 test
+
+thread 'acceptance_ogg_framing_vorbis_chain_eos_and_opus_track_index' (36611242) panicked at tests/ogg_framing_track.rs:108:22:
+reserved-bos-flag.ogg must be refused before audio playback
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test acceptance_ogg_framing_vorbis_chain_eos_and_opus_track_index ... FAILED
+
+failures:
+
+failures:
+    acceptance_ogg_framing_vorbis_chain_eos_and_opus_track_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test ogg_framing_track`

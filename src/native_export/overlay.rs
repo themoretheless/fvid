@@ -75,7 +75,10 @@ impl Source {
         }
         let mut file = file;
         file.seek(SeekFrom::Start(0))?;
-        let mut reader = NativeReader::software(BufReader::new(file), usize::MAX)?;
+        let mut reader = NativeReader::software(
+            BufReader::new(file),
+            crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
+        )?;
         let current =
             picture(&mut reader)?.ok_or_else(|| invalid("foreground has no video frames"))?;
         let origin = current.pts;
@@ -205,7 +208,10 @@ impl TimedOverlay {
         use std::io::{Seek, SeekFrom};
         let mut compositor = Self::new(foreground, x, y)?;
         main_file.seek(SeekFrom::Start(0))?;
-        let mut main_reader = NativeReader::software(BufReader::new(main_file), usize::MAX)?;
+        let mut main_reader = NativeReader::software(
+            BufReader::new(main_file),
+            crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
+        )?;
         let first_frame = main_reader
             .read_frame_raw()?
             .ok_or_else(|| invalid("main input has no frames"))?;
@@ -370,7 +376,10 @@ pub(crate) fn overlay_video_transformed_with_source(
         return Err(invalid("overlay destination already exists"));
     }
     let mut compositor = TimedOverlay::new(foreground, x, y)?;
-    let mut main_reader = NativeReader::software(BufReader::new(File::open(main)?), usize::MAX)?;
+    let mut main_reader = NativeReader::software(
+            BufReader::new(File::open(main)?),
+            crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
+        )?;
     let first_frame = main_reader
         .read_frame_raw()?
         .ok_or_else(|| invalid("main input has no frames"))?;
@@ -451,7 +460,7 @@ pub(crate) fn overlay_video_transformed_with_source(
     if cancel.is_some_and(|c| c.is_cancelled()) {
         return Err(invalid("media operation cancelled"));
     }
-    std::fs::hard_link(&temporary.0, destination)?;
+    crate::publish::publish_file(&temporary.0, destination)?;
     if let Some(hook) = progress {
         hook.emit(ProgressEvent {
             done: true,

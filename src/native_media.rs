@@ -78,7 +78,10 @@ pub fn decode_video_pipeline_overlay_step(
     if interval.is_some_and(|(from, to)| from >= to) {
         return Err(invalid("decode interval requires from < to"));
     }
-    let mut reader = NativeReader::software(BufReader::new(File::open(source)?), usize::MAX)?;
+    let mut reader = NativeReader::software(
+        BufReader::new(File::open(source)?),
+        crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
+    )?;
     let mut stats = DecodeStats {
         backend: if reader.hardware_accelerated() {
             "videotoolbox"
@@ -602,8 +605,8 @@ pub fn aac_source_info_selected_with_options(
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
 ) -> Result<AacSourceInfo> {
-    aac_source_info_selected_from_file_with_options(
-        std::fs::File::open(source)?,
+    inspect_aac_source(
+        || std::fs::File::open(source),
         selected,
         interval,
         options,
@@ -612,6 +615,15 @@ pub fn aac_source_info_selected_with_options(
 
 pub(crate) fn aac_source_info_selected_from_file_with_options(
     file: std::fs::File,
+    selected: Option<usize>,
+    interval: Option<(Duration, Duration)>,
+    options: &fvid_media::CopyOptions,
+) -> Result<AacSourceInfo> {
+    inspect_aac_source(|| Ok(file), selected, interval, options)
+}
+
+fn inspect_aac_source(
+    open: impl FnOnce() -> std::io::Result<std::fs::File>,
     selected: Option<usize>,
     interval: Option<(Duration, Duration)>,
     options: &fvid_media::CopyOptions,
@@ -640,7 +652,7 @@ pub(crate) fn aac_source_info_selected_from_file_with_options(
         options.max_packets,
     )?;
     control.check()?;
-    let input = BufReader::new(file);
+    let input = BufReader::new(open()?);
     aac_source_info_selected_from_reader_with_options(input, selected, interval, options, &mut control)
 }
 
@@ -875,7 +887,7 @@ pub(crate) fn matroska_aac_index<R: std::io::Read + std::io::Seek>(reader: &crat
 pub(crate) fn supports_plane_filter_source(source: &Path) -> Result<bool> {
     if crate::native_lossless::eligible(source)? { return Ok(true); }
     let input = BufReader::new(File::open(source)?);
-    let Ok(mut reader) = NativeReader::software(input, usize::MAX) else { return Ok(false); };
+    let Ok(mut reader) = NativeReader::software(input, crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES) else { return Ok(false); };
     Ok(matches!(reader.read_frame_raw(), Ok(Some(frame)) if !matches!(frame, RawFrame::Rgb(_))))
 }
 
@@ -1712,7 +1724,7 @@ pub(crate) fn matroska_audio_index<R:std::io::Read+std::io::Seek>(reader:&crate:
 pub fn supports_deband_source(source:&Path,args:Option<&str>)->Result<bool>{
  if !fvid_media::owned_deband::Deband::needs_equal_planes(args){return Ok(true);}
  let Ok(file)=File::open(source) else{return Ok(false);};
- let Ok(mut reader)=NativeReader::software(BufReader::new(file),usize::MAX) else{return Ok(false);};
+ let Ok(mut reader)=NativeReader::software(BufReader::new(file),crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES) else{return Ok(false);};
  let Ok(Some(raw))=reader.read_frame_raw() else{return Ok(false);};
  let [w,h]=reader.dimensions();
  let frame=crate::native_geometry::VideoGeometry::default().apply(&raw,w,h)?;

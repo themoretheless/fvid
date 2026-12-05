@@ -27,6 +27,11 @@ jobs:
         run: |
           cargo clippy --locked --no-default-features --features media,player,videotoolbox,mcp,airbug --all-targets -- -D warnings
           cargo clippy --locked -p fvid-vt -p fvid-platform --all-targets -- -D warnings
+      - name: macOS player and core regression tests
+        run: |
+          cargo test --locked --no-default-features --features player --lib
+          cargo test --locked --no-default-features --test suite_core_1
+
       - name: VideoToolbox, platform, and camera FFI unit tests
         run: |
           cargo test --locked -p fvid-vt --lib

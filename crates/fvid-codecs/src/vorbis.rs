@@ -359,6 +359,21 @@ impl HuffmanBook {
         if lengths.iter().any(|&n| n > 32) {
             return Err(invalid("Vorbis Huffman length exceeds 32"));
         }
+        // A complete prefix tree over `used` codewords has at most `2*used-1`
+        // nodes. Reserve that once: reserving an exact single node per push made
+        // setup parsing quadratic (an 86-byte setup with 2^16 entries spent
+        // seconds here) and is reachable from every untrusted Vorbis header.
+        let capacity = used
+            .checked_mul(2)
+            .and_then(|n| n.checked_sub(1))
+            .ok_or_else(|| invalid("Vorbis Huffman node count overflow"))?
+            .min(max_nodes);
+        if capacity == 0 {
+            return Err(invalid("Vorbis Huffman node budget exceeded"));
+        }
+        book.nodes
+            .try_reserve_exact(capacity)
+            .map_err(|_| invalid("cannot allocate Vorbis Huffman nodes"))?;
         book.push(max_nodes)?;
         if used == 1 {
             let entry = lengths.iter().position(|&n| n != 0).unwrap();
@@ -387,7 +402,7 @@ impl HuffmanBook {
             return Err(invalid("Vorbis Huffman node budget exceeded"));
         }
         self.nodes
-            .try_reserve_exact(1)
+            .try_reserve(1)
             .map_err(|_| invalid("cannot allocate Vorbis Huffman node"))?;
         let index = self.nodes.len();
         self.nodes.push(HuffmanNode::default());
@@ -471,6 +486,59 @@ mod huffman_tests {
             assert_eq!(book.decode(&mut bits).unwrap(), entry);
         }
     }
+    fn ordered_setup(entries: u32) -> Vec<u8> {
+        let mut fields: Vec<(u32, u8)> = vec![(5, 8)];
+        for byte in b"vorbis" {
+            fields.push((u32::from(*byte), 8));
+        }
+        fields.extend_from_slice(&[
+            (0, 8),
+            (0x564342, 24),
+            (1, 16),
+            (entries, 24),
+            (1, 1),
+            (13, 5),
+            (entries, 32),
+            (0, 4),
+        ]);
+        for _ in 0..64 {
+            fields.push((0, 8));
+        }
+        let mut out = Vec::new();
+        let mut at = 0usize;
+        for (value, width) in fields {
+            for shift in 0..width {
+                if at % 8 == 0 {
+                    out.push(0);
+                }
+                out[at / 8] |= (((value >> shift) & 1) as u8) << (at % 8);
+                at += 1;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn huge_ordered_codebook_is_rejected_before_tree_building() {
+        let bytes = ordered_setup(1 << 24);
+        let started = std::time::Instant::now();
+        assert!(crate::vorbis_admission::inspect(&bytes).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+    }
+
+    #[test]
+    fn ordered_codebook_tree_building_is_linear() {
+        let bytes = ordered_setup(1 << 16);
+        let admission = crate::vorbis_admission::inspect(&bytes).expect("admitted setup");
+        let started = std::time::Instant::now();
+        assert!(Setup::parse(&bytes, 1, admission.limits).is_err());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "tree construction took {:?}",
+            started.elapsed()
+        );
+    }
+
     #[test]
     fn malformed_trees_budgets_and_single_entry_erratum_are_enforced() {
         for lengths in [&[][..], &[0, 0], &[1, 1, 1], &[2, 2], &[0, 2, 0], &[33]] {

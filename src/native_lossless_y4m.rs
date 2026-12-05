@@ -172,7 +172,7 @@ pub(crate) fn validate_first_frame_with_webm(
             }
             None => File::open(source)?,
         }),
-        usize::MAX,
+        crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
     )?;
     let first = reader
         .read_frame_raw()?
@@ -316,7 +316,7 @@ pub(crate) fn write_selected_with_webm<W: Write + Seek>(
             }
             None => File::open(source)?,
         }),
-        usize::MAX,
+        crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
     )?;
     let first = reader
         .read_frame_raw()?

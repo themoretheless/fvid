@@ -52,11 +52,9 @@ fn xfade_audio_mix_y4m_layout_remux_plan_and_loudnorm_reuse_handles() {
     assert_eq!(remux_mkv_plan.streams.len(), 1);
 
     let mp4_in = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/playback-errors/avc-aac.mp4");
-    if mp4_in.exists() {
-        let remux_mp4_plan = plan_remux(&mp4_in, &CopyOptions::default()).unwrap();
-        assert_eq!(remux_mp4_plan.command, "remux");
-    }
+        .join("tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4");
+    let remux_mp4_plan = plan_remux(&mp4_in, &CopyOptions::default()).unwrap();
+    assert_eq!(remux_mp4_plan.command, "remux");
 
     // 4. Non-WAVE (FLAC) audio mix plan & execution
     let flac_in = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

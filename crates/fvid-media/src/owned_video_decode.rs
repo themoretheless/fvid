@@ -7,6 +7,11 @@ use std::{
 };
 type Result<T> = std::result::Result<T, String>;
 
+/// Budget used when a caller passes no controlled-memory limit. A finite
+/// default keeps malformed headers from requesting gigabytes; callers that
+/// really need more can pass an explicit `CopyOptions` budget.
+pub const DEFAULT_DECODE_BUDGET_BYTES: usize = 2 << 30;
+
 pub fn decode_video(source: &Path) -> Result<DecodeStats> {
     decode_video_transformed(source, DecodeTransform::default())
 }
@@ -339,7 +344,7 @@ pub(crate) fn decode_webm_from_scanned_reader<R: std::io::Read + std::io::Seek>(
     // No implicit policy ceiling: allocation sizes are checked by the decoder.
     let decoder_budget = options
         .and_then(|o| o.max_controlled_bytes)
-        .unwrap_or(usize::MAX);
+        .unwrap_or(DEFAULT_DECODE_BUDGET_BYTES);
     let Some(mut decoder) = crate::owned_webm_codec::Decoder::new_with_budget(
         &track.codec,
         &track.codec_private,

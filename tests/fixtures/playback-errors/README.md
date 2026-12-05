@@ -5015,3 +5015,18 @@ separately preserves refusal of unsafe unnegotiated maps/device routes.
 AAC/PS export witness and checks construction on a named 2 MiB thread; the
 intermediate by-value EAC3 factory reproduces stack overflow on this AAC input.
 No private source media/parameters, external encoder/process or network is used.
+
+## MP4 OD index growth
+
+`mp4-od-quadratic.mp4` is a 64 KiB synthetic ISO BMFF file with an `iods`
+declaration and an `odsm` track carrying 32 000 two-byte Object Descriptor
+samples. It exists to pin the index accounting: the old loop asked for the
+timeline's heap size twice per sample and took about 20 seconds in a debug
+build; the regression `mp4_ep1_od_context::od_index_of_many_samples_is_linear_and_budgeted`
+requires the file to open in under five seconds. Regenerate it without external
+tools with:
+
+```sh
+rustc scripts/generate_mp4_od_quadratic.rs -o /tmp/generate-od
+/tmp/generate-od
+```

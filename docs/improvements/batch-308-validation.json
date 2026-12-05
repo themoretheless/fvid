@@ -15,9 +15,15 @@
   "fixtures": [
     "tests/fixtures/playback-errors/lossless-plan/source-8x4.y4m",
     "tests/fixtures/playback-errors/remux-concat-controls/pcm-48k-a.wav",
-    "tests/fixtures/playback-errors/remux-concat-controls/mp4-aac-48k-a.m4a"
+    "tests/fixtures/audio/aac-960-48000.m4a"
   ],
   "tests": [
     "tests/remux_concat_controls_regressions.rs"
-  ]
+  ],
+  "fixture_recheck": {
+    "command": "cargo test --locked --offline --test suite_core_4 -- --exact remux_concat_controls_regressions::export_y4m_planning_and_remux_duplicate_streams_and_metadata_validation",
+    "platform": "macOS arm64",
+    "passed": 1,
+    "failed": 0
+  }
 }

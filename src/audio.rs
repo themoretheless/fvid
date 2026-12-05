@@ -199,6 +199,24 @@ impl Stretch {
         self.milli = milli;
     }
 
+    /// Forget the previous stream while retaining the scratch allocations.
+    /// Called when a new packet resets the ring; the next stream must not fade
+    /// the old tail into its first segment.
+    #[cfg(feature = "player")]
+    pub(crate) fn reset(&mut self, milli: u32) {
+        self.milli = milli;
+        self.phase = 0;
+        self.segment_start = 0;
+        self.segment_rate = milli;
+        self.segment_phase = 0;
+        self.nominal = 0;
+        self.retired = 0;
+        self.rendered = 0;
+        self.held.clear();
+        self.segment.clear();
+        self.taken = STRETCH_FADE;
+    }
+
     /// Stream frames, counted from [`Stretch::retired`], that
     /// [`Stretch::fill`] needs in hand to give out `frames` of output. A shorter
     /// window costs only the segments it cannot cut: the stretch still hands over
@@ -896,6 +914,8 @@ mod tests {
         STRETCH_SEGMENT, STRETCH_TOLERANCE, Stretch, apply_volume, apply_volume_frame,
         scaled_frames,
     };
+    #[cfg(feature = "player")]
+    use super::STRETCH_FADE;
 
     /// A tone of `period` frames to the cycle, `frames` long, the same on every
     /// channel so a stretch cannot hide a channel swap behind a matching pitch.
@@ -1025,6 +1045,19 @@ mod tests {
             }
             assert!(steps < natural * 2.0, "{milli}/1000 stepped {steps}");
         }
+    }
+
+    #[cfg(feature = "player")]
+    #[test]
+    fn reset_keeps_the_stretch_scratch_for_the_next_packet() {
+        let mut stretch = Stretch::new(2, 1_500);
+        let held = stretch.held.capacity();
+        let segment = stretch.segment.capacity();
+        stretch.reset(250);
+        assert_eq!(stretch.held.capacity(), held);
+        assert_eq!(stretch.segment.capacity(), segment);
+        assert_eq!(stretch.milli, 250);
+        assert_eq!(stretch.taken, STRETCH_FADE);
     }
 
     /// The clock runs on what the stretch retires, so that count has to stay by

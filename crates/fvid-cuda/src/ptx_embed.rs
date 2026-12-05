@@ -202,8 +202,15 @@ pub(crate) fn load_nv12(
     };
     let name = CString::new("fvid_nv12_transform").expect("static name");
     // SAFETY: module just loaded; name matches nv12.cu entry point.
-    let cu_function = unsafe { cuda_result::module::get_function(cu_module, name) }
-        .map_err(|err| format!("NV12 function loading failed: {err}"))?;
+    let cu_function = match unsafe { cuda_result::module::get_function(cu_module, name) } {
+        Ok(function) => function,
+        Err(error) => {
+            // SAFETY: this unpublished module is uniquely owned after failed
+            // symbol lookup; unloading it avoids leaking a PTX module.
+            let _ = unsafe { cuda_result::module::unload(cu_module) };
+            return Err(format!("NV12 function loading failed: {error}"));
+        }
+    };
     Ok(Arc::new(Nv12Module {
         context: Arc::clone(context),
         cu_module,

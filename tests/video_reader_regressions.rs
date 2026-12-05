@@ -10,7 +10,7 @@ fn root() -> PathBuf {
 }
 
 #[test]
-fn matroska_reordered_packed_frames_enforce_queue_budget_and_inband_hevc_opens() {
+fn matroska_reordered_packed_frames_enforce_queue_budget() {
     let reordered_data = fs::read(root().join("avc-reordered-packed-budget.mkv")).unwrap();
 
     // With an ample budget, both reordered AVC 4:4:4 PackedPlanar frames decode in presentation order.
@@ -49,7 +49,10 @@ fn matroska_reordered_packed_frames_enforce_queue_budget_and_inband_hevc_opens()
             .contains("Matroska reordered frames exceed memory budget"),
         "unexpected error: {err}"
     );
+}
 
+#[test]
+fn matroska_inband_hevc_opens_before_parameter_sets_arrive() {
     // Matroska HEVC with empty hvcC array and in-band VPS/SPS/PPS arriving in packet 1
     // (after an AUD-only packet 0) must open in software mode, safely report default
     // bitstream_colour() before packet 1 is decoded, and decode the in-band frame.

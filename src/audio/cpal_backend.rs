@@ -36,6 +36,10 @@ struct Ring {
     /// Pitch-preserving reader of a rate other than the recorded one, made the
     /// first time one is asked for and forgotten again by `flush`.
     stretch: Option<Stretch>,
+    /// Whether the current stream frame is being served through the stretch.
+    /// Kept separate from `Option` so the scratch can be allocated ahead of time
+    /// while 1x playback still takes the direct ring copy.
+    stretch_active: bool,
     /// Ring frame that the stretch counts its own frames from.
     stretch_base: u64,
     /// Contiguous copy of the window last handed to the stretch, reused between
@@ -64,9 +68,13 @@ impl Ring {
             .try_reserve_exact(bytes / size_of::<f32>())
             .map_err(|e| AudioError::PlaybackError(format!("audio buffer allocation: {e}")))?;
         buffer.resize(elements, 0.0);
-        // Preallocate stretch window scratch so normal rate != 1000 callbacks never allocate.
-        let window_cap = ((8192 / super::STRETCH_FADE + 4) * super::STRETCH_SEGMENT
-            + 4 * super::STRETCH_TOLERANCE)
+        // Preallocate stretch window scratch so ordinary callbacks never
+        // allocate. The stretch hop is four times the fade at the slowest
+        // supported rate (0.25x), not one fade as the old estimate assumed.
+        let max_hop = super::STRETCH_FADE.saturating_mul(4);
+        let window_cap = ((8192 / super::STRETCH_FADE + 2) * max_hop
+            + super::STRETCH_SEGMENT
+            + 2 * super::STRETCH_TOLERANCE)
             .saturating_mul(channels)
             .min(MAX_RING_BYTES / size_of::<f32>());
         let mut window = Vec::new();
@@ -77,7 +85,10 @@ impl Ring {
             write_pos: 0,
             read_pos: AtomicU64::new(0),
             rendered_pos: AtomicU64::new(0),
-            stretch: None,
+            // Allocate the small stretch scratch here, on the control thread,
+            // instead of on the first audio callback.
+            stretch: Some(Stretch::new(channels, 1_000)),
+            stretch_active: false,
             stretch_base: 0,
             window,
             draining: false,
@@ -232,7 +243,12 @@ impl Ring {
         // Reset indices in O(1) without memset over a multi-megabyte ring while holding the lock.
         // The next packet starts a fresh stream frame, and a stale stretch would
         // fade the last segment of the old position into it.
-        self.stretch = None;
+        if let Some(stretch) = &mut self.stretch {
+            stretch.reset(1_000);
+        } else {
+            self.stretch = Some(Stretch::new(self.channels, 1_000));
+        }
+        self.stretch_active = false;
         self.stretch_base = 0;
         self.draining = false;
     }
@@ -253,8 +269,13 @@ impl Ring {
         let channels = self.channels;
         let device_frames = output.len() / channels;
         if self.stretch.is_none() {
-            self.stretch_base = self.read_pos.load(Ordering::Acquire);
+            // Defensive: every current reset path leaves a stretch allocated,
+            // but never turn a bookkeeping gap into an audio-thread panic.
             self.stretch = Some(Stretch::new(channels, milli));
+        }
+        if !self.stretch_active {
+            self.stretch_base = self.read_pos.load(Ordering::Acquire);
+            self.stretch_active = true;
         }
         let given = {
             let stretch = self.stretch.as_mut().expect("made just above");
@@ -392,7 +413,7 @@ impl Shared {
         };
         let epoch = self.output_epoch.load(Ordering::Acquire);
         let channels = ring.channels;
-        let produced = if rate == 1_000 && ring.stretch.is_none() {
+        let produced = if rate == 1_000 && !ring.stretch_active {
             ring.read(output)
         } else {
             ring.read_stretched(output, rate) / channels

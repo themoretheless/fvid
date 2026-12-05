@@ -13,6 +13,11 @@ use std::{
     time::Duration,
 };
 
+/// Default controlled budget for a decoded frame when the caller does not set
+/// one. Generous for 8K/16K sources, but finite: a crafted header must not turn
+/// into an unbounded allocation.
+pub const DEFAULT_FRAME_BUDGET_BYTES: usize = 2 << 30;
+
 #[path = "mp4_exact_edits.rs"]
 mod exact_edits;
 pub(crate) use exact_edits::ExactVideoEdits;
