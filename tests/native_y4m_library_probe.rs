@@ -118,3 +118,31 @@ fn owned_y4m_decoder_accepts_short_reads_and_refuses_incomplete_payload() {
     .unwrap_err();
     assert_eq!(error, "truncated Y4M frame payload");
 }
+
+#[test]
+fn owned_probe_counts_variable_frame_headers_across_read_buffers() {
+    let folder = temp();
+    for (label, width, height, count) in [
+        ("small", 2, 2, 2048),
+        ("large", 96, 96, 3),
+    ] {
+        let source = folder.0.join(format!("probe-buffer-{label}.y4m"));
+        let header = format!("YUV4MPEG2 W{width} H{height} F25:1 Ip C420\n");
+        let frame_bytes = width * height * 3 / 2;
+        let mut encoded = header.into_bytes();
+        for index in 0..count {
+            if index % 2 == 0 {
+                encoded.extend_from_slice(b"FRAME\n");
+            } else {
+                encoded.extend_from_slice(b"FRAME Xsynthetic=1\n");
+            }
+            encoded.resize(encoded.len() + frame_bytes, 128);
+        }
+        fs::write(&source, &encoded).unwrap();
+
+        let info = fvid_media::probe(&source).unwrap();
+        assert_eq!(info.streams[0].duration, Some(count));
+        assert_eq!(info.duration_us, Some(count * 40_000));
+        assert_eq!(info.streams[0].average_frame_rate, [25, 1]);
+    }
+}

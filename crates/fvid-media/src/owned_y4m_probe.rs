@@ -174,6 +174,7 @@ fn probe_y4m_after_header(
     let frame_bytes = frame_len as u64;
     let rate = Some(header.frame_rate()?);
     let mut frames = 0i64;
+    let mut frame_end = input.stream_position().map_err(|e| e.to_string())?;
     while crate::owned_y4m::line(&mut input, &mut line).map_err(|e| e.to_string())? {
         if options.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
             return Err("media operation cancelled".into());
@@ -182,17 +183,20 @@ fn probe_y4m_after_header(
         if line != b"FRAME\n" && !line.starts_with(b"FRAME ") {
             return Err("expected Y4M FRAME marker".into());
         }
-        let end = input
-            .stream_position()
-            .map_err(|e| e.to_string())?
-            .checked_add(frame_bytes)
+        frame_end = frame_end
+            .checked_add(line.len() as u64)
+            .and_then(|position| position.checked_add(frame_bytes))
             .ok_or("Y4M offset overflow")?;
-        if end > length {
+        if frame_end > length {
             return Err("truncated Y4M frame payload".into());
         }
-        input
-            .seek(SeekFrom::Start(end))
-            .map_err(|e| e.to_string())?;
+        // A relative seek can skip payload already in the buffer without
+        // discarding the next frame header or seeking the underlying file.
+        match i64::try_from(frame_bytes) {
+            Ok(distance) => input.seek_relative(distance),
+            Err(_) => input.seek(SeekFrom::Start(frame_end)).map(|_| ()),
+        }
+        .map_err(|e| e.to_string())?;
         frames = frames.checked_add(1).ok_or("Y4M frame count overflow")?;
         if options
             .max_packets
