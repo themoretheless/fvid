@@ -77,5 +77,29 @@
     },
     "regression": "tests/audio_route_remux_and_overlay_handle_reuse.rs",
     "method": "Five alternating pairs counting successful read-only libc open calls by operation. Compare full plans with temporary paths normalized and compare complete output bytes for remux and overlay."
+  },
+  "fvid_0980_0981_0982_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "current_revision": "39b9c45cefcc5a7ae654010d459b16c6493da805",
+    "baseline": "Restore path reopens for the successful constant-format Matroska qualification, mixing, and native audio route. Other code is shared.",
+    "pairs": 5,
+    "test_runs_passed": 10,
+    "successful_read_opens": {
+      "baseline": {
+        "0980": 5,
+        "0981": 21,
+        "0982": 6
+      },
+      "current": {
+        "0980": 3,
+        "0981": 13,
+        "0982": 4
+      }
+    },
+    "complete_plans_equal": true,
+    "mixed_wave_output_byte_identical": true,
+    "method": "Five alternating pairs on the same synthetic Matroska PCM input, counting successful read-only libc opens by operation. Compare geometry, complete plans after normalizing temporary paths, and all mixed WAVE bytes.",
+    "regression": "tests/audio_route_remux_and_overlay_handle_reuse.rs"
   }
 }

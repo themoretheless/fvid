@@ -172,3 +172,49 @@ fn decode_overlay_plan_reuses_main_and_foreground_handles() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn matroska_audio_qualification_and_mixing_preserve_the_selected_stream() {
+    let dir = std::env::temp_dir().join(format!(
+        "fvid-batch650-audio-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("tone.wav");
+    write_wav(&wav, 48_000, &[4_000; 4_800]);
+    let mka = dir.join("tone.mka");
+    fvid::native_export::export_audio_pcm_selected(
+        &wav, &mka, None, 1.0, None, None, None, None, None,
+    )
+    .unwrap();
+    let controls = CopyOptions::default();
+
+    assert!(is_owned_audio_source_with_options(&mka, &controls).unwrap());
+    assert!(is_owned_audio_trim_source_with_options(&mka, &controls).unwrap());
+    let info = constant_audio_source_info_selected_with_options(&mka, None, &controls).unwrap();
+    assert_eq!((info.sample_rate, info.channels, info.codec), (48_000, 1, "pcm_f32le"));
+
+    let mix_sources = [mka.clone(), mka.clone()];
+    let mix_opts = MixAudioOptions::default();
+    assert!(fvid::native_audio_mix::eligible_with_options(&mix_sources, &controls).unwrap());
+    let plan = fvid::native_audio_mix::plan_with_controls(&mix_sources, &mix_opts, &controls)
+        .unwrap();
+    assert_eq!(plan.command, "mix-audio");
+    let mixed = dir.join("mixed.wav");
+    let result = fvid::native_audio_mix::mix_audio_with_controls(&mix_sources, &mixed, &mix_opts, &controls)
+        .unwrap();
+    assert_eq!(result.sample_frames, 4_800);
+
+    for streams in [vec![], vec![0]] {
+        let options = CopyOptions { streams, ..Default::default() };
+        let plan = plan_decode_audio(&mka, &AudioDecodeTransform::default(), &options).unwrap();
+        assert_eq!(plan.command, "decode-audio");
+        assert_eq!(plan.streams.len(), 1);
+        assert_eq!(plan.streams[0].index, 0);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
