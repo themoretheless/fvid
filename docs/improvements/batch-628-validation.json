@@ -11,5 +11,15 @@
     "cargo test --test y4m_lossless_and_loudness_plan_reuse",
     "python3 scripts/check_improvements_registry.py"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "fixture_recheck": {
+    "before": "A media assertion branch was guarded by exists() for a fixture absent from the checkout.",
+    "fixtures": {
+      "tests/fixtures/playback-errors/ogg-player-stereo/opus-2.ogg": "81d8c5233060ecbea9effd96cc6348d4a2230e70d14030918faa330a0541fcf1"
+    },
+    "command": "cargo test --locked --offline --test suite_core_5 -- --exact y4m_lossless_and_loudness_plan_reuse::lossless_plan_and_export_reuse_eligibility_and_loudness_plan_reuses_geometry",
+    "platform": "macOS arm64",
+    "passed": 1,
+    "failed": 0
+  }
 }
