@@ -114,5 +114,10 @@ fn audio_concat_loudness_decode_and_lossless_reuse_handles() {
     .expect("plan transcode lossless");
     assert_eq!(lossless_plan.command, "transcode-lossless");
 
+    let video_out = temp_dir.join("verified-ffv1.mkv");
+    let video_stats = fvid::native_export::transcode_mp4_ffv1(&mp4_path, &video_out, None, None)
+        .expect("export MP4 to FFV1");
+    assert!(video_stats.video_frames > 0);
+
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
