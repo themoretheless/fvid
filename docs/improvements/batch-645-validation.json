@@ -43,5 +43,33 @@
       "tests/fixtures/audio/aac-stereo.aac": "a7820d4dbd8a1e4d619246a986aa48efcf94856640215db6a5648509bfeb8314"
     },
     "regression": "tests/adts_loudness_prefix_sbr_regression.rs"
+  },
+  "container_loudnorm_requalification": {
+    "id": "FVID-0957",
+    "current_revision": "b7a0dd1680a78a24f28c84a3dc1470c076ce7f40",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only opens of each source during the two-pass loudnorm plan and export at I=-16 with a 64 MiB controlled memory limit. Compare full plans, export statistics, and WAVE bytes.",
+    "reconstructed_baseline": "Restore the separate source header open and recognize the container before calling the same plan or export implementation.",
+    "successful_read_opens": {
+      "baseline": {
+        "mp4-plan": 2,
+        "mp4-export": 3,
+        "matroska-plan": 2,
+        "matroska-export": 3
+      },
+      "current": {
+        "mp4-plan": 1,
+        "mp4-export": 2,
+        "matroska-plan": 1,
+        "matroska-export": 2
+      }
+    },
+    "matching_result_sha256": "a15f1c0b906a03ae7f9ecad3c38546c131e22055972f16a7ab7d459dd04fbb2c",
+    "fixture_sha256": {
+      "tests/fixtures/audio/aac-native-edit.m4a": "2e4d08ae244bfd7950a3c49e04161169de3fc46aa4bda16af766ff87d12b1d2e",
+      "tests/fixtures/audio/aac-stereo.mka": "a0774a1a24946f856f3b94c0f3c8c69ca93a108a917db0aebda40fee85838faa"
+    }
   }
 }
