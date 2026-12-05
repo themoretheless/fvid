@@ -12,5 +12,15 @@
     "cargo test -p fvid-media owned_ogg",
     "cargo test -p fvid-media owned_mp4_audio"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "fixture_recheck": {
+    "before": "A media assertion branch was guarded by exists() for a fixture absent from the checkout.",
+    "fixtures": {
+      "tests/fixtures/audio/aac-960-48000.m4a": "a0f49b0e6b15aba84978fb2d020a143e832f549391a527b38855f4cf99a1dfc1"
+    },
+    "command": "cargo test --locked --offline --test suite_core_6 -- --exact ogg_catalog_and_timeline_pcm_chunking::ogg_audio_catalog_and_ogg_parse_fallible_packet_assembly_succeed ogg_catalog_and_timeline_pcm_chunking::matroska_and_mp4_audio_timeline_chunked_pcm_and_single_pass_descriptor_succeed",
+    "platform": "macOS arm64",
+    "passed": 2,
+    "failed": 0
+  }
 }

@@ -10,5 +10,14 @@
   "commands": [
     "cargo test --test video_budget_webm_lossless_and_loudness_plan_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "fixture_recheck": {
+    "before": "The AVC/AAC checks were guarded by exists() for an absent MP4 and skipped.",
+    "fixture": "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4",
+    "fixture_sha256": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6",
+    "command": "cargo test --locked --offline --test suite_core_2 -- --exact video_budget_webm_lossless_and_loudness_plan_handle_reuse::video_budget_webm_lossless_and_loudness_plan_reuse_handles",
+    "platform": "macOS arm64",
+    "passed": 1,
+    "failed": 0
+  }
 }
