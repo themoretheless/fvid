@@ -52,6 +52,15 @@ pub(crate) fn supports(source: &Path, destination: &Path, options: &CopyOptions)
 pub fn remux(source: &Path, destination: &Path, options: &CopyOptions) -> Result<CopyStats> {
     copy_wave(source, destination, None, options).map(|(stats, _)| stats)
 }
+pub(crate) fn remux_from_file(
+    source: &Path,
+    file: std::fs::File,
+    destination: &Path,
+    options: &CopyOptions,
+) -> Result<CopyStats> {
+    copy_waves_with_first_file(&[source], Some(file), Some(destination), None, options)
+        .map(|(stats, _, _)| stats)
+}
 /// Sample-exact half-open interval; fractional sample boundaries are refused.
 pub fn trim_pcm(
     source: &Path,

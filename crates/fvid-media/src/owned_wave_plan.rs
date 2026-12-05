@@ -52,6 +52,13 @@ fn plan(
 pub fn plan_remux(source: &Path, options: &CopyOptions) -> Result<MediaPlan> {
     plan(&[source], None, "remux", None, options)
 }
+pub(crate) fn plan_remux_from_file(
+    source: &Path,
+    file: std::fs::File,
+    options: &CopyOptions,
+) -> Result<MediaPlan> {
+    plan(&[source], Some(file), "remux", None, options)
+}
 pub fn plan_trim(source: &Path, from: i64, to: i64, options: &CopyOptions) -> Result<MediaPlan> {
     use std::io::Read;
     if options.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {

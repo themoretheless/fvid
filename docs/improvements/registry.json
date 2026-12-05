@@ -1,8 +1,8 @@
 {
   "target": 1000,
   "counting_rule": "One independently confirmed problem or useful capability; fixture variants and baseline integration repairs are excluded. Only accepted entries count.",
-  "accepted_count": 997,
-  "next_id": "FVID-1001",
+  "accepted_count": 998,
+  "next_id": "FVID-1002",
   "historical_paths": {
     "revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
     "paths": [
@@ -11222,6 +11222,17 @@
       "result": "Added aac_source_info_selected_from_file_with_options and reused a single opened File handle (via try_clone) across constant-audio and AAC source inspection in trim_aac_with_options.",
       "status": "accepted",
       "validation": "batch-653-validation.json"
+    },
+    {
+      "id": "FVID-1001",
+      "batch": 654,
+      "title": "Reuse the WAVE signature file for remux planning and export",
+      "source": "crates/fvid-media/src/owned_remux.rs",
+      "regression": "tests/probe_remux_and_concat_handle_reuse.rs",
+      "before": "WAVE signature dispatch opened the source, then the WAVE planner and copy path separately reopened the same path. Measured two read-only opens per operation.",
+      "result": "Forward the original open file into WAVE inspection and copying. Across five paired runs, planning and export each use one read-only open and the full plan, statistics and output WAVE bytes match the baseline.",
+      "status": "accepted",
+      "validation": "batch-654-validation.json"
     }
   ],
   "pending_count": 3
