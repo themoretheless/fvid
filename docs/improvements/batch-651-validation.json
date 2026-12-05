@@ -19,5 +19,77 @@
     "platform": "macOS arm64",
     "passed": 1,
     "failed": 0
+  },
+  "fvid_0985_requalification": {
+    "platform": "macOS arm64",
+    "test": "concat_validation_keeps_finite_packet_admission_across_standalone_and_edited_mp4",
+    "mode": "locked offline no-default-features",
+    "baseline": "Revert only file-handle reuse in geometry_with_options and segment_packet_count, restoring each path-based reopen.",
+    "current_revision": "34842a4",
+    "functional_runs_passed": 10,
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        }
+      ],
+      "current": [
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        }
+      ]
+    },
+    "identical_admission": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/flac-streaminfo/valid_baseline.flac": "a2b2ccf284142d87bfb5889b313e637ebe949afbeb219ca98a5b63421fb4a658",
+      "tests/fixtures/playback-errors/mp4-concat-edit-work/early.m4a": "0924a0da220693543e43c56c455b030c644091363dd034ae3934891fcfe4d776",
+      "tests/fixtures/audio/aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs on the same checkout using libc interposition to count successful read-only open calls. A one-packet quota admits the FLAC or edited AAC predecessor and still checks the trailing Matroska geometry.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
   }
 }

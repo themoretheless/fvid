@@ -184,3 +184,21 @@ fn loudness_plan_reuses_container_inspection() {
         assert_eq!(plan.streams[0].codec, "aac", "{file}");
     }
 }
+
+#[test]
+fn concat_validation_keeps_finite_packet_admission_across_standalone_and_edited_mp4() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let trailing = fixtures.join("audio/aac-960-48000.mka");
+    let options = fvid::media::CopyOptions {
+        max_packets: Some(1),
+        ..Default::default()
+    };
+    for first in [
+        "playback-errors/flac-streaminfo/valid_baseline.flac",
+        "playback-errors/mp4-concat-edit-work/early.m4a",
+    ] {
+        let sources = [fixtures.join(first), trailing.clone()];
+        fvid::native_audio_mix::validate_concat_segments_with_options(&sources, &options)
+            .unwrap_or_else(|err| panic!("{first}: {err}"));
+    }
+}
