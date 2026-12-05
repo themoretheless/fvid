@@ -27,6 +27,15 @@ fn temp_out(name: &str) -> PathBuf {
 #[test]
 fn ogg_opus_enforces_max_packet_bytes_parity_across_plan_decode_loudness_loudnorm_and_mix() {
     let ogg = fixture_dir().join("ogg-opus-mono-4byte-pkt.ogg");
+    let bytes = std::fs::read(&ogg).unwrap();
+    let container = fvid_media::owned_ogg::Ogg::parse(&bytes, &Default::default()).unwrap();
+    assert_eq!(container.chains().len(), 1);
+    let packets = &container.chains()[0].packets;
+    assert_eq!(packets.len(), 3);
+    assert!(packets[0].data.starts_with(b"OpusHead"));
+    assert!(packets[1].data.starts_with(b"OpusTags"));
+    assert!(packets[..2].iter().all(|packet| packet.data.len() > 4));
+    assert_eq!(packets[2].data.len(), 4);
     let out_dir = temp_out("ogg-pkt-budget");
     let out_decode = out_dir.join("decoded.wav");
     let out_norm = out_dir.join("loudnorm.wav");

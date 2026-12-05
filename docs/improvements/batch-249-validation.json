@@ -18,5 +18,45 @@
     "python3 -m unittest scripts/test_ogg_g711_loudnorm_budget_regressions.py",
     "cargo test --test ogg_g711_loudnorm_budget_regressions",
     "cargo test --test loudnorm_mix_budget_parity_regressions --test mp4_matroska_budget_parity_regressions"
-  ]
+  ],
+  "selected_audio_packet_budget_follow_up": {
+    "baseline_revision": "e6c2a3626ec9dc9d4ed2ed488934268231296c99",
+    "baseline_failing_jobs": [
+      "https://github.com/themoretheless/fvid/actions/runs/47458607684/job/145478241394",
+      "https://github.com/themoretheless/fvid/actions/runs/47458607639/job/145478241460"
+    ],
+    "fixture": "tests/fixtures/playback-errors/ogg-g711-loudnorm-budget/ogg-opus-mono-4byte-pkt.ogg",
+    "fixture_sha256": "30303460f73eb0262a009986d55da1fcbb56fa4a95b10e08cfd0385401cc3f33",
+    "fixture_packet_bytes": {
+      "opus_head": 19,
+      "opus_tags": 20,
+      "audio": 4
+    },
+    "before": "Planning rejected the exact four-byte audio limit during Ogg container reconstruction because it applied the audio limit to both codec headers.",
+    "after": "The framing pass uses the admitted file and index limits. Opus, Vorbis and the joint decoder check selected compressed audio packets in the active prefix.",
+    "local_configuration": "--locked --offline --no-default-features --features media with no external programs on PATH",
+    "local_cli_after": {
+      "decode_statistics": {
+        "backend": "fvid",
+        "sample_frames": 960,
+        "decoded_frames": 1,
+        "sample_rate": 48000,
+        "channels": 1,
+        "sample_format": "f32le",
+        "decode_errors": 0
+      },
+      "strict_refusal": "fvid: Opus compressed packet exceeds byte limit"
+    },
+    "passed_tests": [
+      "standalone_audio_and_adts_loudnorm_preserve_stream_selection_errors_even_for_matroska_output",
+      "g711_wave_enforces_max_packet_bytes_parity_across_plan_decode_loudness_loudnorm_and_mix",
+      "ogg_opus_enforces_max_packet_bytes_parity_across_plan_decode_loudness_loudnorm_and_mix",
+      "reached_later_segment_is_not_hidden_by_an_unknown_first_work_count",
+      "every_later_packet_is_valid_under_its_generous_byte_limit",
+      "authored_source_pcm_and_work_counts_match_actual_decoding",
+      "a_truly_exhausted_boundary_preserves_exact_first_segment_pcm",
+      "a_healthy_reached_successor_preserves_both_complete_waveforms"
+    ],
+    "counting": "Follow-up to FVID-0256. No additional accepted ID."
+  }
 }
