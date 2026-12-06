@@ -48,9 +48,11 @@ impl WaveInfo {
 }
 
 pub fn is_wave(path: &Path) -> std::io::Result<bool> {
-    let mut file = File::open(path)?;
+    is_wave_reader(&mut File::open(path)?)
+}
+pub(crate) fn is_wave_reader(input: &mut impl Read) -> std::io::Result<bool> {
     let mut prefix = [0; 12];
-    match file.read_exact(&mut prefix) {
+    match input.read_exact(&mut prefix) {
         Ok(()) => {
             Ok(matches!(&prefix[..4], b"RIFF" | b"RIFX" | b"RF64") && &prefix[8..] == b"WAVE")
         }

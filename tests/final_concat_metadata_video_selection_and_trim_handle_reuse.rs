@@ -139,3 +139,66 @@ fn concat_with_exhausted_packet_budget_validates_standalone_audio() {
     )
     .expect("a single-stream FLAC segment must qualify even after the packet budget is exhausted");
 }
+
+#[test]
+fn trim_plan_uses_the_detected_aac_container_with_default_memory_options() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+    let options = fvid::media::CopyOptions {
+        streams: vec![0],
+        ..Default::default()
+    };
+    for (file, raw_adts) in [
+        ("aac-mono-44k.aac", true),
+        ("aac-960-48000.m4a", false),
+        ("aac-960-48000.mka", false),
+    ] {
+        let source = fixtures.join(file);
+        let plan = fvid::media::plan_trim(&source, 0, 20_000, &options)
+            .unwrap_or_else(|err| panic!("{file}: {err}"));
+        assert_eq!(plan.command, "trim", "{file}");
+        assert_eq!(plan.streams.len(), 1, "{file}");
+        assert_eq!(plan.streams[0].index, 0, "{file}");
+        assert_eq!(plan.streams[0].codec, "aac", "{file}");
+        assert_eq!(
+            plan.notes.iter().any(|note| note.contains("ADTS encoder priming remains part")),
+            raw_adts,
+            "{file}: {plan:?}",
+        );
+    }
+}
+
+#[test]
+fn loudness_plan_reuses_container_inspection() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+    let options = fvid::media::CopyOptions {
+        streams: vec![0],
+        ..Default::default()
+    };
+    for file in ["aac-960-48000.m4a", "aac-960-48000.mka"] {
+        let source = fixtures.join(file);
+        let plan = fvid::native_plan::loudness_with_options(&source, &options, None)
+            .unwrap_or_else(|err| panic!("{file}: {err}"));
+        assert_eq!(plan.command, "loudness", "{file}");
+        assert_eq!(plan.streams.len(), 1, "{file}");
+        assert_eq!(plan.streams[0].index, 0, "{file}");
+        assert_eq!(plan.streams[0].codec, "aac", "{file}");
+    }
+}
+
+#[test]
+fn concat_validation_keeps_finite_packet_admission_across_standalone_and_edited_mp4() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let trailing = fixtures.join("audio/aac-960-48000.mka");
+    let options = fvid::media::CopyOptions {
+        max_packets: Some(1),
+        ..Default::default()
+    };
+    for first in [
+        "playback-errors/flac-streaminfo/valid_baseline.flac",
+        "playback-errors/mp4-concat-edit-work/early.m4a",
+    ] {
+        let sources = [fixtures.join(first), trailing.clone()];
+        fvid::native_audio_mix::validate_concat_segments_with_options(&sources, &options)
+            .unwrap_or_else(|err| panic!("{first}: {err}"));
+    }
+}

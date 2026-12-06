@@ -40,10 +40,7 @@ pub fn plan_remux(source: &Path, options: &CopyOptions) -> Result<MediaPlan, Str
         && matches!(&sig[..4], b"RIFF" | b"RIFX" | b"RF64")
         && &sig[8..12] == b"WAVE";
     if is_wave {
-        if options.max_packets == Some(0) {
-            return Err("packet work limit requires at least one packet".into());
-        }
-        return crate::owned_wave_plan::plan_remux(source, options);
+        return crate::owned_wave_plan::plan_remux_from_file(source, input, options);
     }
     if read >= 8 && crate::owned_mp4::recognizes_prefix(&sig[..8]) {
         let _ = input.seek(SeekFrom::Start(0));

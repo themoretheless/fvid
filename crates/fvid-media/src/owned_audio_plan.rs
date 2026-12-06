@@ -486,16 +486,24 @@ pub(crate) fn source_descriptor_from_file_and_head_for_decode(
         }
         let mut file = head_file.take().unwrap();
         file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-        let reader = crate::owned_aac::adts::map_controlled_adts_packet_error(
-            crate::owned_aac::adts::StreamReader::open_with_packet_limit(
-                BufReader::new(file),
-                options
-                    .max_packet_bytes
-                    .min(options.max_controlled_bytes.unwrap_or(usize::MAX)),
-            )
-            .map_err(|e| e.to_string()),
-            options,
-        )?;
+        let memory_limit = options
+            .max_controlled_bytes
+            .filter(|&limit| limit < options.max_packet_bytes);
+        let map_transport_error = |error: fvid_control::error::Error| {
+            if let Some(limit) = memory_limit {
+                if error == "ADTS packet exceeds budget" {
+                    return format!(
+                        "controlled memory budget exceeded: ADTS payload exceeds the {limit}-byte limit"
+                    );
+                }
+            }
+            error.to_string()
+        };
+        let reader = crate::owned_aac::adts::StreamReader::open_with_packet_limit(
+            BufReader::new(file),
+            memory_limit.unwrap_or(options.max_packet_bytes),
+        )
+        .map_err(map_transport_error)?;
         let config = reader.configuration();
         let asc = reader.audio_specific_config().to_vec();
         let prefix = transform.and_then(|transform|
@@ -507,7 +515,7 @@ pub(crate) fn source_descriptor_from_file_and_head_for_decode(
                 transform.copied(),
                 options,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(map_transport_error)?;
         if transform
             .and_then(|t| t.channels)
             .is_some_and(|output| output != i32::from(channels) && matches!(output, 1 | 2))

@@ -36,15 +36,15 @@
       "video_reader_regressions::matroska_reordered_packed_frames_enforce_queue_budget"
     ]
   },
-  "unavailable_historical_artifacts": {
-    "before": [
+  "historical_evidence": {
+    "original_before": [
       "evidence/batch-192-webm-before.rs",
       "evidence/batch-192-native-before.rs",
       "evidence/batch-192-tests-before.rs",
       "evidence/batch-192-before.log",
       "evidence/batch-192-acceptance-before.log"
     ],
-    "checks": [
+    "original_checks": [
       {
         "log": "evidence/batch-192-after.log",
         "passed": 2
@@ -69,7 +69,8 @@
         "log": "evidence/batch-192-fixtures-after.log",
         "passed": 2
       }
-    ]
+    ],
+    "archive_status": "The original evidence files listed here are absent from the delivered tree. The recheck below was executed independently on the committed synthetic fixtures."
   },
   "before": [
     "evidence/batch-192-baseline-reproduction-20261205.log"
@@ -97,5 +98,38 @@
         "video_reader_regressions::matroska_reordered_packed_frames_enforce_queue_budget"
       ]
     }
-  ]
+  ],
+  "recheck": {
+    "production_revision": "52852f2053a779b8b2cf7d249668d28194f410f2",
+    "original_baseline_revision": "aca810ca163672e3b4f96fcedde0fc6122c6a3a6",
+    "method": "Each of the three existing assertions was run as an independent integration test. For the baseline replay, three behavior changes from the original baseline were reverted temporarily in the current production sources. The source files and Cargo manifest were restored byte for byte. The fixed test was linked to the unchanged production library built offline with --no-default-features --features media. External programs were disabled on both runs.",
+    "test_file": "tests/video_reader_regressions.rs",
+    "test_sha256": "d152399184a5891782808a730f2a96440f66f954edb19bdca7a01e88e6f1ab6f",
+    "fixtures": "tests/fixtures/playback-errors/video-readers/manifest.json",
+    "cases": [
+      {
+        "name": "matroska_reordered_packed_frames_enforce_queue_budget",
+        "before": "Tight playback budget accepted the queue of six packed frames.",
+        "after": "Tight playback budget returns the expected error. All six frames decode with the ample budget."
+      },
+      {
+        "name": "matroska_inband_hevc_opens_before_parameter_sets_arrive",
+        "before": "HEVC configuration has no parameter-set pair.",
+        "after": "Open succeeds, initial color description is default, and the in-band packet decodes a 64x64 frame."
+      },
+      {
+        "name": "mp4_native_reader_current_pts_is_none_before_first_frame_and_after_rewind",
+        "before": "current_pts returned Some((0, 25)) before the first frame.",
+        "after": "current_pts is absent initially and after rewind, and present once a frame is read."
+      }
+    ],
+    "result": {
+      "baseline_exit_code": 101,
+      "baseline_failed": 3,
+      "fixed_exit_code": 0,
+      "fixed_passed": 3
+    },
+    "registry_count_delta": 0,
+    "test_name_note": "At production_revision the HEVC case was named matroska_hevc_opens_with_deferred_inband_parameter_sets; the merged test keeps the name from main."
+  }
 }

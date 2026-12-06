@@ -19,5 +19,249 @@
     "platform": "macOS arm64",
     "passed": 1,
     "failed": 0
+  },
+  "fvid_0994_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "baseline": "b06b9521acb1f8fe9c8eef33e7345931d5327c10",
+    "test": "trim_plan_uses_the_detected_aac_container_with_default_memory_options",
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-mono-44k.aac": 3,
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        }
+      ],
+      "current": [
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-mono-44k.aac": 2,
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        }
+      ]
+    },
+    "identical_plans": true,
+    "functional_runs_passed": 10,
+    "fixture_sha256": {
+      "aac-mono-44k.aac": "e9108704ac04107647d9e27cb98832dae9f38ef21c9d387530159d669e6c169f",
+      "aac-960-48000.m4a": "a0f49b0e6b15aba84978fb2d020a143e832f549391a527b38855f4cf99a1dfc1",
+      "aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs on the same sparse checkout, counting successful read-only libc open calls. Both builds run the same selected-stream trim-plan assertions and emit the complete plans for comparison.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
+  },
+  "fvid_0993_requalification": {
+    "platform": "macOS arm64",
+    "test": "loudness_plan_reuses_container_inspection",
+    "mode": "locked offline no-default-features",
+    "baseline": "Revert only file-handle reuse in loudness_plan_and_channels_with_options, restoring the path-based inspection.",
+    "identical_plans": true,
+    "functional_runs_passed": 10,
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        },
+        {
+          "aac-960-48000.m4a": 2,
+          "aac-960-48000.mka": 2
+        }
+      ],
+      "current": [
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        },
+        {
+          "aac-960-48000.m4a": 1,
+          "aac-960-48000.mka": 1
+        }
+      ]
+    },
+    "current_revision": "6e13ac8da9dd1c6a25b9cc070ef5b1e8f6459042",
+    "fixture_sha256": {
+      "aac-960-48000.m4a": "a0f49b0e6b15aba84978fb2d020a143e832f549391a527b38855f4cf99a1dfc1",
+      "aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs using the same checkout and test harness. Count successful read-only libc open calls; compare full plan debug output.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
+  },
+  "fvid_0990_requalification": {
+    "platform": "macOS arm64",
+    "test": "concat_validation_keeps_finite_packet_admission_across_standalone_and_edited_mp4",
+    "mode": "locked offline no-default-features",
+    "baseline": "Revert only file-handle reuse in geometry_with_options and segment_packet_count, restoring each path-based reopen.",
+    "current_revision": "34842a4",
+    "functional_runs_passed": 10,
+    "successful_read_opens": {
+      "baseline": [
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        },
+        {
+          "valid_baseline.flac": 5,
+          "aac-960-48000.mka": 10,
+          "early.m4a": 3
+        }
+      ],
+      "current": [
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        },
+        {
+          "valid_baseline.flac": 4,
+          "aac-960-48000.mka": 8,
+          "early.m4a": 2
+        }
+      ]
+    },
+    "identical_admission": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/flac-streaminfo/valid_baseline.flac": "a2b2ccf284142d87bfb5889b313e637ebe949afbeb219ca98a5b63421fb4a658",
+      "tests/fixtures/playback-errors/mp4-concat-edit-work/early.m4a": "0924a0da220693543e43c56c455b030c644091363dd034ae3934891fcfe4d776",
+      "tests/fixtures/audio/aac-960-48000.mka": "d8bc7aa9eeb4f1bb12451816c7e7afe9b37fa3ce808b16a6f8b22bda055e2771"
+    },
+    "method": "Five alternating pairs on the same checkout using libc interposition to count successful read-only open calls. A one-packet quota admits the FLAC or edited AAC predecessor and still checks the trailing Matroska geometry.",
+    "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs"
+  },
+  "fvid_0991_and_0992_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "baseline": "Only the handle reuse in Matroska lossless validation and writing, and in MP4 and Matroska bounded Y4M validation, was reverted.",
+    "current_revision": "9746963246a152df3b9b6e270bf3308d728d767e",
+    "test": "video_budget_webm_lossless_and_loudness_plan_reuse_handles",
+    "passes": 10,
+    "pairs": 5,
+    "successful_read_opens": {
+      "baseline": {
+        "0991": {
+          "remux.mkv": 4
+        },
+        "0992-mp4": {
+          "avc-aac-segment.mp4": 3
+        },
+        "0992-mkv": {
+          "remux.mkv": 3
+        }
+      },
+      "current": {
+        "0991": {
+          "remux.mkv": 2
+        },
+        "0992-mp4": {
+          "avc-aac-segment.mp4": 2
+        },
+        "0992-mkv": {
+          "remux.mkv": 2
+        }
+      }
+    },
+    "complete_plans_equal": true,
+    "ffv1_output_byte_identical": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6"
+    },
+    "regression": "tests/video_budget_webm_lossless_and_loudness_plan_handle_reuse.rs",
+    "method": "Five alternating pairs with labeled operations and successful read-only libc open calls. Compare full plans after normalizing the temporary paths, and compare complete FFV1 output bytes."
   }
 }

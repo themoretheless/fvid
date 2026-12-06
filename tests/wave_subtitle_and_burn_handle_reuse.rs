@@ -47,6 +47,17 @@ fn wave_remux_subtitle_convert_and_burn_reuse_handles() {
     let wav_out = temp.join("trimmed.wav");
     let wav_stats = trim(&wav_in, &wav_out, 0, 50_000, &CopyOptions::default()).unwrap();
     assert_eq!(wav_stats.payload_bytes, 100);
+    let wav_bytes = fs::read(&wav_out).unwrap();
+    assert!(wav_bytes.windows(info_payload.len()).any(|bytes| bytes == info_payload));
+
+    let bounded = CopyOptions {
+        max_controlled_bytes: Some(1 << 20),
+        ..CopyOptions::default()
+    };
+    let bounded_out = temp.join("trimmed-bounded.wav");
+    let bounded_stats = trim(&wav_in, &bounded_out, 0, 50_000, &bounded).unwrap();
+    assert_eq!(bounded_stats.payload_bytes, wav_stats.payload_bytes);
+    assert_eq!(fs::read(bounded_out).unwrap(), wav_bytes);
 
     // 2. Subtitle conversion plan & convert across SRT, ASS, and MKV inputs
     let srt_in = temp.join("test.srt");
@@ -97,6 +108,31 @@ fn wave_remux_subtitle_convert_and_burn_reuse_handles() {
     let burn_stats =
         burn_subtitles(&burn_y4m, &burn_out, &burn_srt, &CopyOptions::default()).unwrap();
     assert_eq!(burn_stats.video_frames, 3);
+    let ffv1 = fvid_media::decode_video(&burn_out).unwrap();
+    assert_eq!(ffv1.video_frames, burn_stats.video_frames);
+
+    let mp4 = burn_y4m.with_file_name("avc-bypass-lossless.mp4");
+    let mp4_plan = plan_burn_subtitles(&mp4, &burn_srt, &CopyOptions::default()).unwrap();
+    assert_eq!(mp4_plan.command, "burn-subtitles");
+    let mp4_out = temp.join("burned-mp4.mkv");
+    let stats = burn_subtitles(&mp4, &mp4_out, &burn_srt, &CopyOptions::default()).unwrap();
+    let original = fvid_media::decode_video(&mp4).unwrap();
+    let rendered = fvid_media::decode_video(&mp4_out).unwrap();
+    assert!(original.video_frames > 0);
+    assert_eq!(stats.video_frames, original.video_frames);
+    assert_eq!(rendered.video_frames, original.video_frames);
+
+    let multitrack =
+        burn_y4m.with_file_name("multitrack-lossless-budget-parity/multitrack-avc-aac.mp4");
+    let options = CopyOptions::default();
+    let refusal = "owned subtitle burn requires Y4M or supported single-track Matroska/MP4 video";
+    let plan_error = plan_burn_subtitles(&multitrack, &burn_srt, &options).unwrap_err();
+    assert_eq!(plan_error.to_string(), refusal);
+    let rejected_output = temp.join("rejected-multitrack.mkv");
+    let export_error =
+        burn_subtitles(&multitrack, &rejected_output, &burn_srt, &options).unwrap_err();
+    assert_eq!(export_error.to_string(), refusal);
+    assert!(!rejected_output.exists());
 
     let _ = fs::remove_dir_all(&temp);
 }

@@ -127,6 +127,18 @@ fn mp4_presentation_pixels_survive_owned_filters_and_export() {
                     let end = u64::try_from(end * 1_000_000_000 / u128::from(scale)).unwrap();
                     timeline.push((start as i64, Some(end - start)));
                 }
+                if name == "playback-errors/shared-edit-fractional.mp4" {
+                    // The authored 41 ms and 1 ms edits share a 15,360 Hz
+                    // media clock. Their movie-clock boundaries are exact.
+                    assert_eq!(
+                        timeline,
+                        [
+                            (0, Some(26_627_604)),
+                            (26_627_604, Some(14_372_396)),
+                            (41_000_000, Some(1_000_000)),
+                        ]
+                    );
+                }
                 let mut reader = fvid_media::owned_webm::WebmReader::open(
                     Cursor::new(std::fs::read(&output).unwrap()),
                     Default::default(),

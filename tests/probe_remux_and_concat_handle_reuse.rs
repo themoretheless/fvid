@@ -35,6 +35,18 @@ fn probe_remux_and_concat_reuse_open_file_handles() {
         assert_eq!(info_owned.streams[0].codec, info_frontend.streams[0].codec);
     }
 
+    let wave_options = CopyOptions {
+        max_controlled_bytes: Some(1 << 20),
+        ..Default::default()
+    };
+    let wave_plan = plan_remux(&wav, &wave_options).expect("WAVE remux plan should succeed");
+    assert_eq!(wave_plan.command, "remux");
+    assert_eq!(wave_plan.streams[0].codec, "pcm_s16le");
+    let wave_out = temp_dir.join("remuxed.wav");
+    let wave_stats = remux(&wav, &wave_out, &wave_options).expect("WAVE remux should succeed");
+    assert_eq!(wave_stats.payload_bytes, 7680);
+    assert_eq!(std::fs::read(wave_out).unwrap(), std::fs::read(&wav).unwrap());
+
     // FVID-0962 & FVID-0963: owned_mp4_remux, owned_adts_remux, owned_matroska_remux,
     // owned_remux, and owned_remux_plan reuse open File handles and Mp4Reader/TrackPlans.
     let mp4_plan = plan_remux(&mp4, &opts).expect("MP4 remux plan should succeed");
@@ -73,6 +85,16 @@ fn probe_remux_and_concat_reuse_open_file_handles() {
         concat(&concat_sources, &out_concat_mka, &opts).expect("ADTS concat should succeed");
     assert_eq!(stats_concat.segments, 2);
     assert_eq!(stats_concat.packets, stats_adts.packets * 2);
+
+    let direct_plan = fvid_media::owned_mp4_remux::plan_remux(&mp4, &opts).unwrap();
+    assert_eq!(direct_plan.streams[0].codec, "aac");
+    let direct_out = temp_dir.join("direct-mp4.mkv");
+    let direct_stats = fvid_media::owned_mp4_remux::remux(&mp4, &direct_out, &opts).unwrap();
+    assert_eq!(direct_stats.packets, stats_mp4.packets);
+    assert_eq!(
+        std::fs::read(direct_out).unwrap(),
+        std::fs::read(out_mp4_mkv).unwrap()
+    );
 
     let _ = std::fs::remove_dir_all(&temp_dir);
     println!("elapsed_ms={}", start.elapsed().as_millis());

@@ -33,24 +33,23 @@ pub fn remux(
         let is_wave = read == 12
             && matches!(&sig[..4], b"RIFF" | b"RIFX" | b"RF64")
             && &sig[8..12] == b"WAVE";
-        if !is_wave {
-            if read >= 8 && crate::owned_mp4::recognizes_prefix(&sig[..8]) {
-                let _ = file.seek(SeekFrom::Start(0));
-                return crate::owned_mp4_remux::remux_from_file(file, destination, options);
-            }
-            if options.max_packets == Some(0) {
-                return Err("packet work limit requires at least one packet".into());
-            }
-            if read >= 4 && sig[..4] == [0x1a, 0x45, 0xdf, 0xa3] {
-                let _ = file.seek(SeekFrom::Start(0));
-                return crate::owned_matroska_remux::remux_from_file(file, destination, options);
-            }
-            if read >= 7 && crate::owned_aac::adts::header(&sig[..7]).is_some() {
-                let _ = file.seek(SeekFrom::Start(0));
-                return crate::owned_adts_remux::remux_from_file(file, destination, options);
-            }
-        } else if options.max_packets == Some(0) {
+        if is_wave {
+            return crate::owned_wave_remux::remux_from_file(source, file, destination, options);
+        }
+        if read >= 8 && crate::owned_mp4::recognizes_prefix(&sig[..8]) {
+            let _ = file.seek(SeekFrom::Start(0));
+            return crate::owned_mp4_remux::remux_from_file(file, destination, options);
+        }
+        if options.max_packets == Some(0) {
             return Err("packet work limit requires at least one packet".into());
+        }
+        if read >= 4 && sig[..4] == [0x1a, 0x45, 0xdf, 0xa3] {
+            let _ = file.seek(SeekFrom::Start(0));
+            return crate::owned_matroska_remux::remux_from_file(file, destination, options);
+        }
+        if read >= 7 && crate::owned_aac::adts::header(&sig[..7]).is_some() {
+            let _ = file.seek(SeekFrom::Start(0));
+            return crate::owned_adts_remux::remux_from_file(file, destination, options);
         }
     } else if options.max_packets == Some(0) {
         return Err("packet work limit requires at least one packet".into());

@@ -52,6 +52,15 @@ pub(crate) fn supports(source: &Path, destination: &Path, options: &CopyOptions)
 pub fn remux(source: &Path, destination: &Path, options: &CopyOptions) -> Result<CopyStats> {
     copy_wave(source, destination, None, options).map(|(stats, _)| stats)
 }
+pub(crate) fn remux_from_file(
+    source: &Path,
+    file: std::fs::File,
+    destination: &Path,
+    options: &CopyOptions,
+) -> Result<CopyStats> {
+    copy_waves_with_first_file(&[source], Some(file), Some(destination), None, options)
+        .map(|(stats, _, _)| stats)
+}
 /// Sample-exact half-open interval; fractional sample boundaries are refused.
 pub fn trim_pcm(
     source: &Path,
@@ -132,6 +141,14 @@ pub fn concat(
     destination: &Path,
     options: &CopyOptions,
 ) -> Result<CopyStats> {
+    concat_with_first_file(sources, None, destination, options)
+}
+pub(crate) fn concat_with_first_file(
+    sources: &[std::path::PathBuf],
+    first_file: Option<std::fs::File>,
+    destination: &Path,
+    options: &CopyOptions,
+) -> Result<CopyStats> {
     check_options(options)?;
     if destination.extension().and_then(|s| s.to_str()) != Some("wav") {
         return Err("owned WAVE remux requires .wav output".into());
@@ -143,7 +160,8 @@ pub fn concat(
         return Err("concat requires 2..=256 inputs".into());
     }
     let paths: Vec<_> = sources.iter().map(|p| p.as_path()).collect();
-    copy_waves(&paths, Some(destination), None, options).map(|(stats, _, _)| stats)
+    copy_waves_with_first_file(&paths, first_file, Some(destination), None, options)
+        .map(|(stats, _, _)| stats)
 }
 #[cfg(test)]
 pub(crate) fn supports_concat(

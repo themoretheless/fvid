@@ -579,16 +579,26 @@ mod admission_tests {
             std::env::temp_dir().join(format!("fvid-adts-admission-{}.wav", std::process::id()));
         let _ = std::fs::remove_file(&output);
         let transform = AudioDecodeTransform::default();
-        let too_small = CopyOptions {
+        let packet_limit = CopyOptions {
+            max_packet_bytes: 1,
+            ..Default::default()
+        };
+        assert!(!supports(&source, transform, &packet_limit));
+        assert_eq!(
+            crate::decode_audio_transformed(&source, &output, transform, &packet_limit)
+                .unwrap_err(),
+            "ADTS packet exceeds budget"
+        );
+        assert!(!output.exists());
+        let transport_memory_limit = CopyOptions {
             max_controlled_bytes: Some(1),
             ..Default::default()
         };
-        // A one-byte policy cannot admit even the encoded ADTS packet. Verify
-        // that earlier refusal separately from the decoder working-set budget.
-        assert!(!supports(&source, transform, &too_small));
+        assert!(!supports(&source, transform, &transport_memory_limit));
         assert_eq!(
-            crate::decode_audio_transformed(&source, &output, transform, &too_small).unwrap_err(),
-            "ADTS packet exceeds budget"
+            crate::decode_audio_transformed(&source, &output, transform, &transport_memory_limit)
+                .unwrap_err(),
+            "controlled memory budget exceeded: ADTS payload exceeds the 1-byte limit"
         );
         assert!(!output.exists());
         let too_small = CopyOptions {

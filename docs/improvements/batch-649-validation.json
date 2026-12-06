@@ -20,5 +20,106 @@
     "platform": "macOS arm64",
     "passed": 1,
     "failed": 0
+  },
+  "fvid_0977_0978_0979_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "current_revision": "05892a8126f99e279d9bad8407fd44e46cd1e983",
+    "baseline": "Restore only the prior path-based file reopens for first Y4M frame inspection, remux metadata probe and ordinary WAVE loudnorm planning and apply.",
+    "test": "xfade_audio_mix_y4m_layout_remux_plan_and_loudnorm_reuse_handles",
+    "passes": 10,
+    "pairs": 5,
+    "successful_read_opens": {
+      "baseline": {
+        "0977": {
+          "rotate-grid.y4m": 6
+        },
+        "0978-mkv": {
+          "xfade.mkv": 2
+        },
+        "0978-mp4": {
+          "avc-aac-segment.mp4": 2
+        },
+        "0979-plan": {
+          "mixed.wav": 5
+        },
+        "0979-apply": {
+          "mixed.wav": 6
+        }
+      },
+      "current": {
+        "0977": {
+          "rotate-grid.y4m": 4
+        },
+        "0978-mkv": {
+          "xfade.mkv": 1
+        },
+        "0978-mp4": {
+          "avc-aac-segment.mp4": 1
+        },
+        "0979-plan": {
+          "mixed.wav": 1
+        },
+        "0979-apply": {
+          "mixed.wav": 4
+        }
+      }
+    },
+    "complete_plans_equal": true,
+    "normalized_wave_output_byte_identical": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/rotate-grid.y4m": "6d1e134f44eaac34ff29484fba1a76b9a15a4a1790d7736fa06c3209254de967",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/flac-4ch-quad.flac": "44b92174d958b42097dc478b807bb0f9392d9f444712810434be2e0664bcb9b3",
+      "tests/fixtures/playback-errors/remux-concat-wave-metadata-precedence/avc-aac-segment.mp4": "fc0636345080673553d371643dfad826d88aad76fc46b8c57ca5c4247b4cfeb6"
+    },
+    "method": "Five alternating pairs on the same checkout. Count successful read-only libc open calls by operation, compare complete plans with temporary paths normalized, and compare the normalized WAVE output bytes.",
+    "regression": "tests/xfade_mix_and_loudnorm_handle_reuse.rs"
+  },
+  "fvid_0975_and_0976_requalification": {
+    "platform": "macOS arm64",
+    "mode": "locked offline no-default-features",
+    "current_revision": "9fa357632f8e3d9128c6ab85c95f1404109427fa",
+    "baseline": "Revert the Xfade changes from batch 649 and restore the FLAC mixer path-based descriptor and decoder calls. Other code is shared.",
+    "test": "xfade_audio_mix_y4m_layout_remux_plan_and_loudnorm_reuse_handles",
+    "passes": 10,
+    "pairs": 5,
+    "successful_read_opens": {
+      "baseline": {
+        "0975-plan": {
+          "rotate-grid.y4m": 6
+        },
+        "0975-apply": {
+          "rotate-grid.y4m": 5
+        },
+        "0976-plan": {
+          "flac-4ch-quad.flac": 4
+        },
+        "0976-apply": {
+          "flac-4ch-quad.flac": 4
+        }
+      },
+      "current": {
+        "0975-plan": {
+          "rotate-grid.y4m": 2
+        },
+        "0975-apply": {
+          "rotate-grid.y4m": 2
+        },
+        "0976-plan": {
+          "flac-4ch-quad.flac": 2
+        },
+        "0976-apply": {
+          "flac-4ch-quad.flac": 2
+        }
+      }
+    },
+    "complete_plans_equal": true,
+    "ffv1_and_mixed_wave_outputs_byte_identical": true,
+    "fixture_sha256": {
+      "tests/fixtures/playback-errors/rotate-grid.y4m": "6d1e134f44eaac34ff29484fba1a76b9a15a4a1790d7736fa06c3209254de967",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/flac-4ch-quad.flac": "44b92174d958b42097dc478b807bb0f9392d9f444712810434be2e0664bcb9b3"
+    },
+    "method": "Five alternating pairs counting successful read-only libc open calls. Compare complete plans and output bytes from the qualifying Y4M fade routes and owned FLAC mixer.",
+    "regression": "tests/xfade_mix_and_loudnorm_handle_reuse.rs"
   }
 }

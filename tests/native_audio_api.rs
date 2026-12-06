@@ -65,12 +65,21 @@ fn public_transforms_intervals_cancellation_and_options_are_honored() {
         assert!(!cancelled.exists());
     }
     let packet_limit = CopyOptions {
-        max_controlled_bytes: Some(1),
+        max_packet_bytes: 1,
         ..Default::default()
     };
     assert_eq!(
         media::decode_audio(&source, &cancelled, &packet_limit).unwrap_err(),
         "ADTS packet exceeds budget"
+    );
+    assert!(!cancelled.exists());
+    let transport_memory_limit = CopyOptions {
+        max_controlled_bytes: Some(1),
+        ..Default::default()
+    };
+    assert_eq!(
+        media::decode_audio(&source, &cancelled, &transport_memory_limit).unwrap_err(),
+        "controlled memory budget exceeded: ADTS payload exceeds the 1-byte limit"
     );
     assert!(!cancelled.exists());
     let decoder_limit = CopyOptions {

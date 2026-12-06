@@ -43,6 +43,24 @@ fn adts_loudness_and_loudnorm_negotiate_implicit_sbr_rate_and_enforce_prefix_bud
     assert!(ln_dual_stats.dual_pass);
     assert!(wav_ln_dual.is_file());
 
+    let controlled = CopyOptions {
+        max_controlled_bytes: Some(64 << 20),
+        ..Default::default()
+    };
+    let controlled_meter = fvid_media::plan_loudness(&sbr_11k, &controlled).unwrap();
+    assert_eq!(controlled_meter.streams, fvid_media_plan.streams);
+    let controlled_plan = fvid_media::plan_loudnorm(&sbr_11k, None, true, &controlled).unwrap();
+    assert_eq!(controlled_plan.command, "loudnorm");
+    let wav_controlled = temp.join("sbr-11k-loudnorm-controlled.wav");
+    let controlled_stats =
+        media::apply_loudnorm_dual(&sbr_11k, &wav_controlled, None, &controlled).unwrap();
+    assert_eq!(controlled_stats.sample_frames, ln_dual_stats.sample_frames);
+    assert_eq!(controlled_stats.sample_rate, ln_dual_stats.sample_rate);
+    assert_eq!(
+        std::fs::read(wav_controlled).unwrap(),
+        std::fs::read(wav_ln_dual).unwrap()
+    );
+
     // 2. Zero-packet andzero-byte budgets on fvid_media::plan_loudness, fvid_media::measure_loudness,
     //    fvid_media::plan_loudnorm, and fvid_media::apply_loudnorm.
     let zero_packets = CopyOptions {

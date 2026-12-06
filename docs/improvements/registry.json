@@ -2,7 +2,7 @@
   "target": 1000,
   "counting_rule": "One independently confirmed problem or useful capability; fixture variants and baseline integration repairs are excluded. Only accepted entries count.",
   "accepted_count": 1000,
-  "next_id": "FVID-1001",
+  "next_id": "FVID-1004",
   "historical_paths": {
     "revision": "a7ee0e42be659a257f86a6a18971c42b5b53946c",
     "paths": [
@@ -10670,7 +10670,7 @@
       "regression": "tests/ogg_flac_mp3_and_export_handle_reuse.rs",
       "before": "owned_audio_export::supports opened source to read the 12-byte magic header and then reopened the file in G.711, Ogg, MP4, Matroska, raw FLAC, raw MP3, ADTS, and PCM WAVE qualification branches.",
       "result": "Rewound and forwarded the open File handle into supports_from_file_and_law, open_selected_ogg_from_file, try_supports_from_file, matroska_selected_reader_and_codec_from_file, supports_from_file, and inspect.",
-      "status": "accepted",
+      "status": "pending",
       "validation": "batch-644-validation.json"
     },
     {
@@ -10681,7 +10681,7 @@
       "regression": "tests/ogg_flac_mp3_and_export_handle_reuse.rs",
       "before": "owned_mp4_audio_export::supports and try_supports opened and indexed the MP4 container three times: once in geometry_for_decode / try_descriptor_with_frames_for_decode, a second time in normalization_target, and a third time in decode_mp4_audio_pcm_targeted / decode_mp4_pcm_f64_targeted.",
       "result": "Added supports_from_reader and try_supports_from_file to pass a single indexed Mp4Reader through descriptor_with_frames_and_reader_from_reader_for_decode, normalization_target_from_reader, and decode_mp4_audio_reader_pcm_targeted.",
-      "status": "accepted",
+      "status": "pending",
       "validation": "batch-644-validation.json"
     },
     {
@@ -10692,7 +10692,7 @@
       "regression": "tests/ogg_flac_mp3_and_export_handle_reuse.rs",
       "before": "supports() across Matroska PCM, AAC, Opus, FLAC, MP3, and ALAC export modules opened and scanned the Matroska file in geometry_for_decode and then reopened and re-scanned the file in decode_matroska_*_pcm.",
       "result": "Added supports_from_reader across all 6 Matroska audio export modules to reuse the scanned WebmReader returned by geometry_and_reader_for_decode.",
-      "status": "accepted",
+      "status": "pending",
       "validation": "batch-644-validation.json"
     },
     {
@@ -11149,11 +11149,11 @@
     {
       "id": "FVID-0994",
       "batch": 652,
-      "title": "Derive ADTS container status from cached_info instead of reopening the file in native_plan::finish_trim_aac_plan",
+      "title": "Reuse the inspected AAC container signature when planning trim",
       "source": "src/native_plan.rs",
-      "regression": "tests/video_budget_webm_lossless_and_loudness_plan_handle_reuse.rs",
-      "before": "finish_trim_aac_plan unconditionally called native_export::is_adts_source(source) even when cached_info: Some(&AudioSourceInfo) had already been computed.",
-      "result": "Checked info.max_packet_and_index_bytes.is_none() when cached_info is Some(info) to distinguish ADTS from MP4/Matroska without reopening the file.",
+      "regression": "tests/final_concat_metadata_video_selection_and_trim_handle_reuse.rs",
+      "before": "Correct route selection reopened every already inspected AAC source to detect ADTS. Optional memory estimates could not distinguish container AAC from ADTS.",
+      "result": "Carry the detected ADTS signature alongside cached stream information. Five paired checks preserve the complete plans and reduce successful read opens from 3 to 2 for ADTS and from 2 to 1 for MP4 and Matroska.",
       "status": "accepted",
       "validation": "batch-652-validation.json"
     },
@@ -11222,7 +11222,40 @@
       "result": "Added aac_source_info_selected_from_file_with_options and reused a single opened File handle (via try_clone) across constant-audio and AAC source inspection in trim_aac_with_options.",
       "status": "accepted",
       "validation": "batch-653-validation.json"
+    },
+    {
+      "id": "FVID-1001",
+      "batch": 654,
+      "title": "Reuse the WAVE signature file for remux planning and export",
+      "source": "crates/fvid-media/src/owned_remux.rs",
+      "regression": "tests/probe_remux_and_concat_handle_reuse.rs",
+      "before": "WAVE signature dispatch opened the source, then the WAVE planner and copy path separately reopened the same path. Measured two read-only opens per operation.",
+      "result": "Forward the original open file into WAVE inspection and copying. Across five paired runs, planning and export each use one read-only open and the full plan, statistics and output WAVE bytes match the baseline.",
+      "status": "accepted",
+      "validation": "batch-654-validation.json"
+    },
+    {
+      "id": "FVID-1002",
+      "batch": 655,
+      "title": "Reuse the first WAVE concat input after fallback qualification",
+      "source": "crates/fvid-media/src/owned_concat.rs",
+      "regression": "tests/adts_wave_remux_concat_parity_regressions.rs",
+      "before": "WAVE concat opened and discarded the first input when checking its fallback signature before the WAVE planner and remuxer reopened it. In two-input tests, planning and export each used four input opens.",
+      "result": "Forward the qualified descriptor into WAVE inspection and PCM copying. Planning and export each use three input opens with the same plan, statistics, output bytes and PCM seam.",
+      "status": "accepted",
+      "validation": "batch-655-validation.json"
+    },
+    {
+      "id": "FVID-1003",
+      "batch": 656,
+      "title": "Preserve buffered Y4M frame headers during metadata probing",
+      "source": "crates/fvid-media/src/owned_y4m_probe.rs",
+      "regression": "tests/native_y4m_library_probe.rs",
+      "before": "Probing queried the file position and sought absolutely for every frame, discarding bytes that already included subsequent frame headers. The small-frame workload made 2050 reads and 4097 seeks.",
+      "result": "Track logical frame ends after one initial position query, validate each extent, and use a relative skip that preserves buffered headers. The same workload makes 7 reads and 2 seeks with identical MediaInfo. Larger frames retain the same bytes read and need two fewer seeks.",
+      "status": "accepted",
+      "validation": "batch-656-validation.json"
     }
   ],
-  "pending_count": 0
+  "pending_count": 3
 }

@@ -144,7 +144,12 @@ fn aac_routing_and_adts_container_loudnorm_reuse_readers_and_prefix_info() {
         ..Default::default()
     };
 
-    for rel in ["audio/aac-stereo.aac", "audio/aac-native-edit.m4a"] {
+    for rel in [
+        "audio/aac-stereo.aac",
+        "audio/aac-native-edit.m4a",
+        "audio/aac-config12-71.m4a",
+        "audio/aac-stereo.mka",
+    ] {
         let source = root.join(rel);
         let plan = plan_decode_audio(&source, &fold_transform, &options).unwrap();
         assert_eq!(plan.command, "decode-audio");
@@ -179,32 +184,38 @@ fn aac_routing_and_adts_container_loudnorm_reuse_readers_and_prefix_info() {
         std::fs::remove_file(&out).unwrap();
     }
 
-    let mp4_source = root.join("audio/aac-native-edit.m4a");
-    let container_plan = fvid_media::owned_container_loudnorm::try_plan_loudnorm(
-        &mp4_source,
-        Some("I=-16"),
-        true,
-        &options,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(container_plan.command, "loudnorm");
-    let out_mp4 = std::env::temp_dir().join(format!(
-        "fvid-b645-mp4-norm-{}.wav",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&out_mp4);
-    let container_stats = fvid_media::owned_container_loudnorm::try_apply(
-        &mp4_source,
-        &out_mp4,
-        Some("I=-16"),
-        true,
-        &options,
-    )
-    .unwrap()
-    .unwrap();
-    assert!(container_stats.sample_frames > 0);
-    std::fs::remove_file(&out_mp4).unwrap();
+    for (container, fixture) in [
+        ("mp4", "audio/aac-native-edit.m4a"),
+        ("matroska", "audio/aac-stereo.mka"),
+    ] {
+        let input = root.join(fixture);
+        let plan = fvid_media::owned_container_loudnorm::try_plan_loudnorm(
+            &input,
+            Some("I=-16"),
+            true,
+            &options,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(plan.command, "loudnorm");
+        let out = std::env::temp_dir().join(format!(
+            "fvid-b645-{container}-norm-{}.wav",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&out);
+        let stats = fvid_media::owned_container_loudnorm::try_apply(
+            &input,
+            &out,
+            Some("I=-16"),
+            true,
+            &options,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(stats.sample_frames > 0);
+        assert!(stats.dual_pass);
+        std::fs::remove_file(out).unwrap();
+    }
 
     // Non-container inputs (ADTS and plain PCM WAVE) must still return Ok(None) from try_plan_loudnorm / try_apply
     let pcm_wave = root.join("playback-errors/loudness-normalize-budget-parity/stereo-48k.wav");

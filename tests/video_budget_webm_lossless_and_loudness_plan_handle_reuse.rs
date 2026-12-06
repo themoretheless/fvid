@@ -75,6 +75,27 @@ fn video_budget_webm_lossless_and_loudness_plan_reuse_handles() {
     )
     .expect("plan transcode lossless on mkv");
     assert_eq!(lossless_plan.command, "transcode-lossless");
+    let ffv1_path = temp_dir.join("validated-lossless.mkv");
+    let export = fvid::media::transcode_lossless(
+        &mkv_path,
+        &ffv1_path,
+        fvid::media::LosslessTransform::default(),
+        &opts,
+    )
+    .expect("export Matroska video to FFV1");
+    assert!(export.video_frames > 0);
+
+    let y4m_opts = fvid::media::CopyOptions {
+        streams: vec![0],
+        max_packet_bytes: 1 << 20,
+        max_controlled_bytes: Some(32 << 20),
+        ..Default::default()
+    };
+    for source in [&mp4_path, &mkv_path] {
+        let plan = fvid::native_plan::trim_y4m_with_options(source, 0, 20_000, &y4m_opts)
+            .expect("plan bounded Y4M trim");
+        assert_eq!(plan.command, "trim");
+    }
 
     // 3. FVID-0993: loudness_plan_and_channels_with_options via plan_loudness
     let loudness_plan = fvid::media::plan_loudness(&mka_a, &opts).expect("plan loudness");

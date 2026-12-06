@@ -10,5 +10,118 @@
   "commands": [
     "cargo test --test probe_remux_and_concat_handle_reuse"
   ],
-  "status": "accepted"
+  "status": "accepted",
+  "probe_handle_reuse_requalification": {
+    "current_revision": "577891c5e41b8337f5379e8dabd806c6ca0bc547",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens for each source separately in each dispatch path. Alternate separately compiled binaries and compare each path\u2019s full MediaInfo across variants.",
+    "baseline": "After successful signature qualification, close and reopen the source before initializing its parser. Use the same probes and retain their ordinary behavior for both revisions.",
+    "checked_dispatch_paths": {
+      "FVID-0960": "fvid_media::owned_probe::probe_as_with_options",
+      "FVID-0961": "fvid::native_probe::probe_as, formerly in src/media_probe.rs"
+    },
+    "successful_read_opens": {
+      "baseline": {
+        "owned": {
+          "aac-native-edit.m4a": 2,
+          "webm-probe-clear.mkv": 2,
+          "aac-mono-44k.aac": 2,
+          "stereo-48k.wav": 2,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 2,
+          "flac-4ch-quad.flac": 2,
+          "raw-stereo.mp3": 2,
+          "synthetic.y4m": 2
+        },
+        "frontend": {
+          "aac-native-edit.m4a": 2,
+          "webm-probe-clear.mkv": 2,
+          "aac-mono-44k.aac": 2,
+          "stereo-48k.wav": 2,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 2,
+          "flac-4ch-quad.flac": 2,
+          "raw-stereo.mp3": 2,
+          "synthetic.y4m": 2
+        }
+      },
+      "current": {
+        "owned": {
+          "aac-native-edit.m4a": 1,
+          "webm-probe-clear.mkv": 1,
+          "aac-mono-44k.aac": 1,
+          "stereo-48k.wav": 1,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 1,
+          "flac-4ch-quad.flac": 1,
+          "raw-stereo.mp3": 1,
+          "synthetic.y4m": 1
+        },
+        "frontend": {
+          "aac-native-edit.m4a": 1,
+          "webm-probe-clear.mkv": 1,
+          "aac-mono-44k.aac": 1,
+          "stereo-48k.wav": 1,
+          "ogg-vorbis-chained-5ch-0x37.ogg": 1,
+          "flac-4ch-quad.flac": 1,
+          "raw-stereo.mp3": 1,
+          "synthetic.y4m": 1
+        }
+      }
+    },
+    "matching_normalized_result_sha256": "70dae195cf29d0b1f8eebac6dcb60b000f4886ae1992d8f747073b799f430700",
+    "fixture_sha256": {
+      "tests/fixtures/audio/aac-native-edit.m4a": "2e4d08ae244bfd7950a3c49e04161169de3fc46aa4bda16af766ff87d12b1d2e",
+      "tests/fixtures/audio/aac-mono-44k.aac": "e9108704ac04107647d9e27cb98832dae9f38ef21c9d387530159d669e6c169f",
+      "tests/fixtures/playback-errors/webm-probe-clear.mkv": "7cfaa8d4b115631db9b8eb697be787d7079aef1032ef891432299affccdc2f49",
+      "tests/fixtures/playback-errors/loudness-normalize-budget-parity/stereo-48k.wav": "0854c7c49b45ad55e4da5b5561f39210ea5d7d279ccf5d571ef2088e903a4521",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/ogg-vorbis-chained-5ch-0x37.ogg": "54a2c832c604fa56b5e7b4111017aa453d5410fb40838d536c56ad2b9eb25811",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/flac-4ch-quad.flac": "44b92174d958b42097dc478b807bb0f9392d9f444712810434be2e0664bcb9b3",
+      "tests/fixtures/playback-errors/wave-ogg-flac-plan/raw-stereo.mp3": "672d4487643cd2c5325b1f64ffbcf669c108d10254b9ef640bb23b91034d8c81"
+    },
+    "generated_fixture": "tests/probe_remux_and_concat_handle_reuse.rs: synthetic.y4m"
+  },
+  "remux_and_concat_requalification": {
+    "current_revision": "8a67f8c4bda60886365e08b6712d5aff7fc41cbb",
+    "platform": "macOS arm64",
+    "repeats_per_variant": 5,
+    "runs_passed": 10,
+    "method": "Count successful read-only libc opens in each phase, alternating independently compiled binaries. Compare full plans and copy statistics and every byte of generated Matroska files.",
+    "reconstructed_baseline": {
+      "FVID-0962": "On direct MP4 entry points, open separately for the signature, run qualification on a fresh index, then reopen and qualify again for planning or export.",
+      "FVID-0963": "On shared dispatch entry points, close the signature file and reopen for the selected operation. Reopen Matroska again for the planning probe. Leave additional legacy fallback searches outside this comparison.",
+      "FVID-0964": "Close each qualified segment handle, then reopen the segment paths before constructing the ADTS readers."
+    },
+    "successful_read_opens": {
+      "baseline": {
+        "dispatch-mp4-plan": 2,
+        "dispatch-adts-plan": 2,
+        "dispatch-matroska-plan": 3,
+        "dispatch-mp4-export": 2,
+        "dispatch-adts-export": 2,
+        "dispatch-matroska-export": 2,
+        "concat-plan": 4,
+        "concat-export": 4,
+        "direct-mp4-plan": 3,
+        "direct-mp4-export": 3
+      },
+      "current": {
+        "dispatch-mp4-plan": 1,
+        "dispatch-adts-plan": 1,
+        "dispatch-matroska-plan": 1,
+        "dispatch-mp4-export": 1,
+        "dispatch-adts-export": 1,
+        "dispatch-matroska-export": 1,
+        "concat-plan": 2,
+        "concat-export": 2,
+        "direct-mp4-plan": 1,
+        "direct-mp4-export": 1
+      }
+    },
+    "matching_normalized_result_sha256": "0d0c06c8b8bc3f38c49ab85c4048f0c14fe95f5b8d7fe62d1b299f09f064b397",
+    "fixture_sha256": {
+      "tests/fixtures/audio/aac-native-edit.m4a": "2e4d08ae244bfd7950a3c49e04161169de3fc46aa4bda16af766ff87d12b1d2e",
+      "tests/fixtures/audio/aac-mono-44k.aac": "e9108704ac04107647d9e27cb98832dae9f38ef21c9d387530159d669e6c169f",
+      "tests/fixtures/playback-errors/webm-probe-clear.mkv": "7cfaa8d4b115631db9b8eb697be787d7079aef1032ef891432299affccdc2f49"
+    }
+  }
 }
