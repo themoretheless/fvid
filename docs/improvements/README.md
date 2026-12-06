@@ -4808,11 +4808,13 @@ See `batch-628-validation.json`.
 
 ## Batch 644 (FVID-0950..0954)
 
-- **FVID-0950**: Reuse the open `File` handle and readers across `owned_audio_export::supports` (`crates/fvid-media/src/owned_audio_export.rs`).
-- **FVID-0951**: Reuse the indexed `Mp4Reader` across descriptor, normalization target, and dry-run decode in `owned_mp4_audio_export::supports` (`crates/fvid-media/src/owned_mp4_audio_export.rs`).
-- **FVID-0952**: Reuse the scanned `WebmReader` across geometry and dry-run decode in Matroska audio export `supports()` (`crates/fvid-media/src/owned_matroska_aac_export.rs`).
+- **FVID-0950** (pending): Reuse the open `File` handle and readers across `owned_audio_export::supports` (`crates/fvid-media/src/owned_audio_export.rs`).
+- **FVID-0951** (pending): Reuse the indexed `Mp4Reader` across descriptor, normalization target, and dry-run decode in `owned_mp4_audio_export::supports` (`crates/fvid-media/src/owned_mp4_audio_export.rs`).
+- **FVID-0952** (pending): Reuse the scanned `WebmReader` across geometry and dry-run decode in Matroska audio export `supports()` (`crates/fvid-media/src/owned_matroska_aac_export.rs`).
 - **FVID-0953**: Reuse the open `File` handle in `owned_container_loudness::decode_to_wave_from_geometry_with_info` and `recognizes_with_options` (`crates/fvid-media/src/owned_container_loudness.rs`).
 - **FVID-0954**: Reuse the open `File` handle in `owned_audio_plan::standalone_packet_work` and `owned_audio_mix::decode_owned_audio_with_controls` (`crates/fvid-media/src/owned_audio_plan.rs`).
+
+FVID-0950..0952 were later reclassified as pending: the named `supports` entry points are compiled only for tests and are not reachable from the production module graph, so their handle-reuse claims still need distinct acceptance evidence and do not count toward the accepted total (see `batch-644-validation.json`).
 
 ## Batch 645 (FVID-0955..0959)
 
@@ -4876,7 +4878,7 @@ See `batch-628-validation.json`.
 - **FVID-0991**: Reuse open `File` handle from `WebmReader::reader_ref` for `NativeReader::software` in `native_lossless_y4m::validate_first_frame_with_webm` and `write_selected_with_webm` (`src/native_lossless_y4m.rs`).
 - **FVID-0992**: Reuse open `BufReader<File>` from `Mp4Reader::into_inner` and `WebmReader::into_inner` for first-frame Y4M inspection in `native_export::validate_video_packet_budget_and_layout` (`src/native_export.rs`).
 - **FVID-0993**: Reuse open `File` handle across `is_wave_reader` and `constant_audio_source_info_selected_from_file_with_interval_and_options` in `native_plan::loudness_plan_and_channels_with_options` (`src/native_plan.rs`).
-- **FVID-0994**: Derive ADTS container status from `cached_info` instead of reopening the file in `native_plan::finish_trim_aac_plan` (`src/native_plan.rs`).
+- **FVID-0994**: Reuse the inspected AAC container signature when planning trim (`src/native_plan.rs`) — carry the detected ADTS signature with the cached stream information instead of reopening every already inspected source; five paired checks preserve the complete plans and reduce successful read opens from 3 to 2 for ADTS and from 2 to 1 for MP4 and Matroska.
 
 ## Batch 653 (FVID-0995..1000)
 
@@ -4886,6 +4888,22 @@ See `batch-628-validation.json`.
 - **FVID-0998**: Reuse open `File` handle across 8-byte prefix check and `try_probe_metadata_from_file_with_options` in `native_plan::audio_stream_index_from_metadata` (`src/native_plan.rs`).
 - **FVID-0999**: Reuse open `File` handle across container prefix check, `constant_audio_source_info_selected_from_file_with_interval_and_options`, and `try_probe_metadata_from_file_with_options` in `native_media::is_owned_audio_trim_source_from_file_with_interval_and_options` (`src/native_media.rs`).
 - **FVID-1000**: Reuse open `File` handle across `constant_audio_source_info_selected_from_file_with_interval_and_options` and `aac_source_info_selected_from_file_with_options` in `native_plan::trim_aac_with_options` (`src/native_plan.rs`).
+
+## Batch 654 (FVID-1001)
+
+- **FVID-1001**: Reuse the WAVE signature file for remux planning and export (`crates/fvid-media/src/owned_remux.rs`). Five alternating baseline/fixed runs reduce successful read-only opens from 2 to 1 for planning and for export, with identical plans, copy statistics and output WAVE bytes. See [batch-654-validation.json](batch-654-validation.json).
+
+## Batch 655 (FVID-1002)
+
+- **FVID-1002**: Reuse the first WAVE concat input after fallback qualification (`crates/fvid-media/src/owned_concat.rs`). Planning drops from 3 to 2 opens of the first segment and export from 2 to 1, while the second segment keeps one plan and two export opens; plans, statistics, PCM seams and output bytes match. See [batch-655-validation.json](batch-655-validation.json).
+
+## Batch 656 (FVID-1003)
+
+- **FVID-1003**: Preserve buffered Y4M frame headers during metadata probing (`crates/fvid-media/src/owned_y4m_probe.rs`). A 2048-frame small-frame workload drops from 2050 reads and 4097 seeks to 7 reads and 2 seeks; larger frames keep their read count and need two fewer seeks, with identical normalized `MediaInfo`. See [batch-656-validation.json](batch-656-validation.json).
+
+## Focused CI regression verification
+
+[`ci-regression-ffv1-adts-validation.json`](ci-regression-ffv1-adts-validation.json) records the FFV1 range-context bank regression and the ADTS/AAC packet-versus-memory diagnostic contract verified against failing CI jobs. It adds no registry entry (`registry_count_delta: 0`).
 
 
 

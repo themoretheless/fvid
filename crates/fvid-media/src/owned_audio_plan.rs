@@ -606,7 +606,7 @@ pub(crate) fn source_descriptor_from_file_and_head_for_decode(
                 options.cancel.as_ref(),
             )
             .map_err(|e| e.to_string())?;
-            let estimated = crate::owned_budget::estimate_float_wave_export_bytes(
+            let estimated = crate::owned_budget::estimate_streamed_wave_export_bytes(
                 &info,
                 size,
                 metadata,

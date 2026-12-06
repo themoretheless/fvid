@@ -88,7 +88,7 @@ pub(crate) fn check_spool_wave_export_budget(
         data_bytes,
         end: 44u64.saturating_add(input_bytes as u64),
     };
-    let estimated = crate::owned_budget::estimate_float_wave_export_bytes(
+    let estimated = crate::owned_budget::estimate_streamed_wave_export_bytes(
         &info,
         input_bytes,
         metadata_bytes,

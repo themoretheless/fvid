@@ -354,6 +354,226 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
     if destination.symlink_metadata().is_ok() {
         return Err("output already exists".into());
     }
+    let mut wave_file = match head_file.take() {
+        Some(mut f) => {
+            f.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+            f
+        }
+        None => std::fs::File::open(source).map_err(|e| e.to_string())?,
+    };
+    let source_info = crate::owned_wave_inspect::inspect(&mut wave_file, options.cancel.as_ref())
+        .map_err(|e| e.to_string())?;
+    wave_file
+        .seek(SeekFrom::Start(0))
+        .map_err(|e| e.to_string())?;
+    let input_width = usize::from(source_info.bits_per_sample / 8);
+    let integer = if source_info.float {
+        None
+    } else {
+        match input_width {
+            1 => Some(crate::owned_pcm_integer::Format::U8),
+            2 => Some(crate::owned_pcm_integer::Format::I16),
+            _ => Some(crate::owned_pcm_integer::Format::I32),
+        }
+    };
+    // Integer and 64-bit sources use the double-precision DSP chain, so the
+    // frame window always receives eight bytes per sample from it.
+    let dsp_width = if integer.is_some() || input_width == 8 { 8 } else { 4 };
+    match integer.map(|format| format.bytes()) {
+        Some(1) => {
+            stream_wave_export::<1>(
+                wave_file,
+                destination,
+                transform,
+                options,
+                gain,
+                integer,
+                source_info,
+            )
+        }
+        Some(2) => {
+            stream_wave_export::<2>(
+                wave_file,
+                destination,
+                transform,
+                options,
+                gain,
+                integer,
+                source_info,
+            )
+        }
+        Some(3) => {
+            stream_wave_export::<3>(
+                wave_file,
+                destination,
+                transform,
+                options,
+                gain,
+                integer,
+                source_info,
+            )
+        }
+        Some(4) => {
+            stream_wave_export::<4>(
+                wave_file,
+                destination,
+                transform,
+                options,
+                gain,
+                integer,
+                source_info,
+            )
+        }
+        _ if dsp_width == 8 => {
+            stream_wave_export::<8>(
+                wave_file,
+                destination,
+                transform,
+                options,
+                gain,
+                integer,
+                source_info,
+            )
+        }
+        _ => stream_wave_export::<4>(
+            wave_file,
+            destination,
+            transform,
+            options,
+            gain,
+            integer,
+            source_info,
+        ),
+    }
+}
+
+/// Applies the interval window and output gain to resampled PCM frames and
+/// forwards them to a streaming WAVE sink. Frames are counted as they arrive,
+/// so an interval needs no prior pass over the decoded stream: a window past
+/// the end simply writes nothing and is reported as an empty selection.
+struct FrameWindow<'a, const DST: usize, W: Write> {
+    sink: &'a mut W,
+    channels: usize,
+    src_width: usize,
+    first: usize,
+    last: usize,
+    frames: usize,
+    written: usize,
+    pending: Vec<u8>,
+    gain: f64,
+    integer: Option<crate::owned_pcm_integer::Format>,
+    error: Option<String>,
+}
+
+impl<const DST: usize, W: Write> FrameWindow<'_, DST, W> {
+    fn poll(&mut self) -> std::io::Result<()> {
+        match self.error.take() {
+            Some(error) => Err(std::io::Error::other(error)),
+            None => Ok(()),
+        }
+    }
+    fn forward(&mut self, frames: &[u8], frame_bytes: usize) {
+        // Widest frame the export can emit: 255 channels of f64.
+        let mut encoded = [0u8; 255 * 8 + 8];
+        for frame in frames.chunks_exact(frame_bytes) {
+            if self.frames >= self.last {
+                return;
+            }
+            let position = self.frames;
+            self.frames += 1;
+            if position < self.first {
+                continue;
+            }
+            for (channel, sample) in frame.chunks_exact(self.src_width).enumerate() {
+                let offset = channel * DST;
+                match (self.integer, self.src_width) {
+                    (Some(format), 8) => {
+                        let value = f64::from_le_bytes(sample.try_into().unwrap()) * self.gain;
+                        if !value.is_finite() {
+                            self.error = Some("PCM gain overflow".into());
+                            return;
+                        }
+                        if let Err(error) =
+                            format.encode(value, &mut encoded[offset..offset + DST])
+                        {
+                            self.error = Some(error);
+                            return;
+                        }
+                    }
+                    (None, 8) => {
+                        let value = f64::from_le_bytes(sample.try_into().unwrap()) * self.gain;
+                        if !value.is_finite() {
+                            self.error = Some("PCM gain overflow".into());
+                            return;
+                        }
+                        encoded[offset..offset + DST].copy_from_slice(&value.to_le_bytes());
+                    }
+                    (None, 4) => {
+                        let value =
+                            f32::from_le_bytes(sample.try_into().unwrap()) * self.gain as f32;
+                        if !value.is_finite() {
+                            self.error = Some("PCM gain overflow".into());
+                            return;
+                        }
+                        encoded[offset..offset + DST].copy_from_slice(&value.to_le_bytes());
+                    }
+                    _ => {
+                        self.error = Some("unsupported WAVE DSP width".into());
+                        return;
+                    }
+                }
+            }
+            if let Err(error) = self.sink.write_all(&encoded[..DST * self.channels]) {
+                self.error = Some(error.to_string());
+                return;
+            }
+            self.written += 1;
+        }
+    }
+}
+
+impl<const DST: usize, W: Write> Write for FrameWindow<'_, DST, W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let len = bytes.len();
+        let frame_bytes = self.channels * self.src_width;
+        if self.pending.is_empty() && len % frame_bytes == 0 {
+            // A frame-aligned bulk write is converted straight from the caller's
+            // buffer, so the window never holds a second copy of the block.
+            self.forward(bytes, frame_bytes);
+            return self.poll().map(|()| len);
+        }
+        self.pending.extend_from_slice(bytes);
+        let whole = self.pending.len() / frame_bytes * frame_bytes;
+        if whole > 0 {
+            let mut buffered = std::mem::take(&mut self.pending);
+            self.forward(&buffered[..whole], frame_bytes);
+            self.pending = buffered.split_off(whole);
+        }
+        self.poll()?;
+        Ok(len)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.pending.len() % (self.channels * self.src_width) != 0 {
+            return Err(std::io::Error::other("incomplete PCM channel frame"));
+        }
+        self.sink.flush()
+    }
+}
+
+/// Reads the decoded stream in bounded blocks and pushes each block into the
+/// matrix, converting integer PCM to the chain sample width on the way.
+#[allow(clippy::too_many_arguments)]
+fn drive<W: Write>(
+    matrix: &mut W,
+    wave_file: std::fs::File,
+    transform: AudioDecodeTransform,
+    options: &CopyOptions,
+    integer: Option<crate::owned_pcm_integer::Format>,
+    input_width: usize,
+    normalized: &mut Vec<u8>,
+    event: &mut fvid_control::ProgressEvent,
+    info_chunks: &mut Vec<u8>,
+) -> Result<AudioDecodeStats> {
     let check = || {
         if options
             .cancel
@@ -365,22 +585,7 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
             crate::owned_budget::check_rss_budget(options)
         }
     };
-    let mut event = fvid_control::ProgressEvent {
-        packets: 0,
-        payload_bytes: 0,
-        done: false,
-    };
-    check()?;
-    let mut saved_source_info = None;
-    let mut saved_info_chunks = Vec::new();
-    let wave_file = match head_file.take() {
-        Some(mut f) => {
-            f.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-            f
-        }
-        None => std::fs::File::open(source).map_err(|e| e.to_string())?,
-    };
-    let (input, pcm) = crate::owned_audio_mix::read_wave_from_file_with_admission(
+    crate::owned_audio_mix::stream_wave_from_file_with_admission(
         wave_file,
         None,
         false,
@@ -388,14 +593,11 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
         options.max_packet_bytes,
         options.max_packets,
         |file, info, size| {
-            let chunks = crate::owned_wave_inspect::info_chunks(
-                file,
-                info,
-                options.cancel.as_ref(),
-            )
-            .map_err(|e| e.to_string())?;
+            let chunks =
+                crate::owned_wave_inspect::info_chunks(file, info, options.cancel.as_ref())
+                    .map_err(|e| e.to_string())?;
             if let Some(max) = options.max_controlled_bytes {
-                let estimated = crate::owned_budget::estimate_float_wave_export_bytes(
+                let estimated = crate::owned_budget::estimate_streamed_wave_export_bytes(
                     info, size, chunks.len(), transform, options,
                 )?;
                 if estimated > max {
@@ -404,8 +606,11 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
                     ));
                 }
             }
-            saved_source_info = Some(*info);
-            saved_info_chunks = chunks;
+            *info_chunks = crate::owned_wave_metadata::edit_info_chunks(
+                &chunks,
+                &options.metadata_delete,
+                &options.metadata_set,
+            )?;
             if let Some(hook) = &options.progress {
                 hook.emit(fvid_control::ProgressEvent {
                     packets: 0,
@@ -422,212 +627,203 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
                 .ok_or("audio packet count overflow")?;
             event.payload_bytes = event
                 .payload_bytes
-                .checked_add(bytes as u64)
+                .checked_add(bytes.len() as u64)
                 .ok_or("audio byte count overflow")?;
             if let Some(hook) = &options.progress {
-                hook.emit(event);
+                hook.emit(*event);
             }
-            check()
+            check()?;
+            match integer {
+                Some(format) => {
+                    if normalized.capacity() < bytes.len() * 8 {
+                        normalized
+                            .try_reserve_exact(bytes.len() * 8 - normalized.capacity())
+                            .map_err(|_| "WAVE normalization allocation failed")?;
+                    }
+                    normalized.clear();
+                    for sample in bytes.chunks_exact(input_width) {
+                        let value = if input_width == 3 {
+                            // Packed signed 24-bit PCM is decoded as left-aligned S32.
+                            format.decode(&[0, sample[0], sample[1], sample[2]])?
+                        } else {
+                            format.decode(sample)?
+                        };
+                        normalized.extend_from_slice(&value.to_le_bytes());
+                    }
+                    matrix.write_all(normalized).map_err(|e| e.to_string())
+                }
+                None => matrix.write_all(bytes).map_err(|e| e.to_string()),
+            }
         },
-    )?;
-    let integer = match input.sample_format.as_str() {
-        "u8" => Some(crate::owned_pcm_integer::Format::U8),
-        "s16" => Some(crate::owned_pcm_integer::Format::I16),
-        "s32" => Some(crate::owned_pcm_integer::Format::I32),
-        _ => None,
-    };
-    let source_info = saved_source_info.ok_or("missing WAVE header info")?;
-    let input_width = usize::from(source_info.bits_per_sample / 8);
-    let rate = transform.sample_rate.unwrap_or(input.sample_rate);
-    let channels = transform.channels.unwrap_or(input.channels);
-    if channels != input.channels {
-        let mask = source_info.effective_channel_mask();
-        if !crate::owned_pcm_channels::rematrix_layout_supported(source_info.channels, mask) {
-            return Err("owned rematrix requires a standard explicit speaker layout".into());
+    )
+}
+
+/// Export a WAVE source through the owned DSP without materialising the stream.
+/// Input blocks, the frame window and the output file are all bounded, so peak
+/// memory is one I/O block plus the resampler history instead of four copies of
+/// the whole decoded audio.
+#[allow(clippy::too_many_arguments)]
+fn stream_wave_export<const DST: usize>(
+    wave_file: std::fs::File,
+    destination: &Path,
+    transform: AudioDecodeTransform,
+    options: &CopyOptions,
+    gain: f64,
+    integer: Option<crate::owned_pcm_integer::Format>,
+    source_info: crate::owned_wave_inspect::WaveInfo,
+) -> Result<AudioDecodeStats> {
+    let check = || {
+        if options
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.is_cancelled())
+        {
+            Err("media operation cancelled".to_owned())
+        } else {
+            crate::owned_budget::check_rss_budget(options)
         }
+    };
+    let mut event = fvid_control::ProgressEvent {
+        packets: 0,
+        payload_bytes: 0,
+        done: false,
+    };
+    let input_channels = i32::from(source_info.channels);
+    let input_width = usize::from(source_info.bits_per_sample / 8);
+    let src_width = if integer.is_some() || input_width == 8 { 8 } else { 4 };
+    let rate = transform.sample_rate.unwrap_or(source_info.sample_rate as i32);
+    let channels = transform.channels.unwrap_or(input_channels);
+    if channels != input_channels
+        && !crate::owned_pcm_channels::rematrix_layout_supported(
+            source_info.channels,
+            source_info.effective_channel_mask(),
+        )
+    {
+        return Err("owned rematrix requires a standard explicit speaker layout".into());
     }
-    let output_mask = if channels == input.channels {
+    let output_mask = if channels == input_channels {
         source_info.channel_mask
     } else {
         crate::owned_pcm_channels::standard_mask(channels as u16).unwrap_or(0) as u32
     };
-    // INFO is independent of sample representation and speaker assignment.
-    let info_chunks = crate::owned_wave_metadata::edit_info_chunks(
-        &saved_info_chunks,
-        &options.metadata_delete,
-        &options.metadata_set,
-    )?;
-    let width = if integer.is_some() || input.sample_format == "dbl" {
-        8
-    } else {
-        4
-    };
-    let bytes = if width == 8 {
-        let mut resampler = crate::owned_resample_f64::Resampler::new(
-            Vec::new(),
-            input.sample_rate as u32,
-            rate as u32,
-            channels as u16,
-        )
-        .map_err(|e| e.to_string())?;
-        let mut matrix = crate::owned_pcm_gain_f64::PcmGain::with_mask(
-            &mut resampler,
-            1.,
-            input.channels as u16,
-            channels as u16,
-            source_info.effective_channel_mask(),
-        )?;
-        let mut normalized = Vec::new();
-        if integer.is_some() {
-            normalized
-                .try_reserve_exact(4096 * input.channels as usize * 8)
-                .map_err(|_| "WAVE normalization allocation failed")?;
-        }
-        for block in pcm.chunks(4096 * input.channels as usize * input_width) {
-            if let Some(hook) = &options.progress {
-                hook.emit(event);
-            }
-            check()?;
-            if let Some(format) = integer {
-                normalized.clear();
-                for sample in block.chunks_exact(input_width) {
-                    let value = if input_width == 3 {
-                        // Packed signed 24-bit PCM is decoded as left-aligned S32.
-                        format.decode(&[0, sample[0], sample[1], sample[2]])?
-                    } else {
-                        format.decode(sample)?
-                    };
-                    normalized.extend_from_slice(&value.to_le_bytes());
-                }
-                matrix.write_all(&normalized).map_err(|e| e.to_string())?;
-            } else {
-                matrix.write_all(block).map_err(|e| e.to_string())?;
-            }
-        }
-        if !matrix.frame_complete() {
-            return Err("incomplete PCM channel frame".into());
-        }
-        check()?;
-        resampler.finish().map_err(|e| e.to_string())?;
-        check()?;
-        resampler.take_output()
-    } else {
-        let mut resampler = crate::owned_resample::Resampler::new(
-            Vec::new(),
-            input.sample_rate as u32,
-            rate as u32,
-            channels as u16,
-        )
-        .map_err(|e| e.to_string())?;
-        let mut matrix = crate::owned_pcm_gain::PcmGain::with_mask(
-            &mut resampler,
-            1.,
-            input.channels as u16,
-            channels as u16,
-            source_info.effective_channel_mask(),
-        )?;
-        for block in pcm.chunks(4096 * input.channels as usize * 4) {
-            if let Some(hook) = &options.progress {
-                hook.emit(event);
-            }
-            check()?;
-            matrix.write_all(block).map_err(|e| e.to_string())?;
-        }
-        if !matrix.frame_complete() {
-            return Err("incomplete PCM channel frame".into());
-        }
-        check()?;
-        resampler.finish().map_err(|e| e.to_string())?;
-        check()?;
-        resampler.take_output()
-    };
-    let frames = bytes.len() / (channels as usize * width);
     let boundary = |time: i64| -> Result<usize> {
         usize::try_from((time as u128 * rate as u128).div_ceil(1_000_000))
-            .map(|n| n.min(frames))
             .map_err(|_| "audio interval overflow".into())
     };
     let (first, last) = match transform.interval {
         Some((from, to)) => (boundary(from)?, boundary(to)?),
-        None => (0, frames),
+        None => (0, usize::MAX),
     };
     if last <= first {
         return Err("no decoded audio samples".into());
     }
-    let selected = &bytes[first * channels as usize * width..last * channels as usize * width];
-    check()?;
+    // INFO is independent of the payload, so it is resolved before the stream.
+    let mut info_chunks = Vec::new();
+    let mut sink = crate::owned_wav_file::create_wave_stream_writer::<DST, _>(
+        destination,
+        rate,
+        channels,
+        integer.is_some(),
+        output_mask,
+        || check(),
+    )?;
+    let (decoded, written) = {
+        let mut window: FrameWindow<'_, DST, _> = FrameWindow {
+            sink: &mut sink,
+            channels: channels as usize,
+            src_width,
+            first,
+            last,
+            frames: 0,
+            written: 0,
+            pending: Vec::new(),
+            gain,
+            integer,
+            error: None,
+        };
+        let mut normalized: Vec<u8> = Vec::new();
+        if src_width == 8 {
+            let mut resampler = crate::owned_resample_f64::Resampler::new(
+                &mut window,
+                source_info.sample_rate,
+                rate as u32,
+                channels as u16,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut matrix = crate::owned_pcm_gain_f64::PcmGain::with_mask(
+                &mut resampler,
+                1.,
+                input_channels as u16,
+                channels as u16,
+                source_info.effective_channel_mask(),
+            )?;
+            let stats = drive(
+                &mut matrix,
+                wave_file,
+                transform,
+                options,
+                integer,
+                input_width,
+                &mut normalized,
+                &mut event,
+                &mut info_chunks,
+            )?;
+            if !matrix.frame_complete() {
+                return Err("incomplete PCM channel frame".into());
+            }
+            check()?;
+            resampler.finish().map_err(|e| e.to_string())?;
+            check()?;
+            let written = window.written;
+            drop(window);
+            (stats, written)
+        } else {
+            let mut resampler = crate::owned_resample::Resampler::new(
+                &mut window,
+                source_info.sample_rate,
+                rate as u32,
+                channels as u16,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut matrix = crate::owned_pcm_gain::PcmGain::with_mask(
+                &mut resampler,
+                1.,
+                input_channels as u16,
+                channels as u16,
+                source_info.effective_channel_mask(),
+            )?;
+            let stats = drive(
+                &mut matrix,
+                wave_file,
+                transform,
+                options,
+                integer,
+                input_width,
+                &mut normalized,
+                &mut event,
+                &mut info_chunks,
+            )?;
+            if !matrix.frame_complete() {
+                return Err("incomplete PCM channel frame".into());
+            }
+            check()?;
+            resampler.finish().map_err(|e| e.to_string())?;
+            check()?;
+            let written = window.written;
+            drop(window);
+            (stats, written)
+        }
+    };
+    if written == 0 {
+        return Err("no decoded audio samples".into());
+    }
+    // Report the final decoded statistics before the header is published, so a
+    // cancellation raised from this callback still prevents publication.
     if let Some(hook) = &options.progress {
         hook.emit(event);
     }
-    if let Some(format) = integer {
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(selected.len() / 8 * format.bytes())
-            .map_err(|_| "WAVE output allocation failed")?;
-        for block in selected.chunks(4096 * channels as usize * 8) {
-            check()?;
-            for sample in block.chunks_exact(8) {
-                let mut encoded = [0u8; 8];
-                format.encode(
-                    f64::from_le_bytes(sample.try_into().unwrap()) * gain,
-                    &mut encoded[..format.bytes()],
-                )?;
-                samples.extend_from_slice(&encoded[..format.bytes()]);
-            }
-        }
-        crate::owned_wav_file::write_wav_integer_le_checked(
-            destination,
-            rate,
-            channels,
-            (format.bytes() * 8) as u16,
-            &samples,
-            output_mask,
-            &info_chunks,
-            check,
-        )?;
-    } else if width == 8 {
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(selected.len() / 8)
-            .map_err(|_| "WAVE output allocation failed")?;
-        for b in selected.chunks_exact(8) {
-            let s = f64::from_le_bytes(b.try_into().unwrap()) * gain;
-            if !s.is_finite() {
-                return Err("PCM gain overflow".into());
-            }
-            samples.push(s);
-        }
-        crate::owned_wav_file::write_wav_f64le_with_side_data_checked(
-            destination,
-            rate,
-            channels,
-            &samples,
-            output_mask,
-            &info_chunks,
-            check,
-        )?;
-    } else {
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(selected.len() / 4)
-            .map_err(|_| "WAVE output allocation failed")?;
-        for b in selected.chunks_exact(4) {
-            let s = f32::from_le_bytes(b.try_into().unwrap()) * gain as f32;
-            if !s.is_finite() {
-                return Err("PCM gain overflow".into());
-            }
-            samples.push(s);
-        }
-        crate::owned_wav_file::write_wav_f32le_with_side_data_checked(
-            destination,
-            rate,
-            channels,
-            &samples,
-            output_mask,
-            &info_chunks,
-            check,
-        )?;
-    }
+    check()?;
+    sink.finish(&info_chunks)?;
     if let Some(hook) = &options.progress {
         hook.emit(fvid_control::ProgressEvent {
             done: true,
@@ -635,13 +831,10 @@ pub(crate) fn decode_audio_transformed_from_file_and_head(
         });
     }
     Ok(AudioDecodeStats {
-        sample_frames: (last - first) as u64,
-        decoded_frames: input.decoded_frames,
+        sample_frames: written as u64,
         sample_rate: rate,
         channels,
-        sample_format: input.sample_format,
-        planar_interleave_bytes: 0,
-        decode_errors: 0,
+        ..decoded
     })
 }
 pub fn decode_audio_transformed_to_wave_bytes(

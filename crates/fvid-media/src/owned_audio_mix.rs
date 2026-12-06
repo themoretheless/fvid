@@ -469,18 +469,23 @@ where
         block,
     )
 }
-pub(crate) fn read_wave_from_file_with_admission<F, A>(
-    mut file: std::fs::File,
+struct WaveReadPlan {
+    info: crate::owned_wave_inspect::WaveInfo,
+    size: usize,
+    capacity: usize,
+    rate: i32,
+    frame_bytes: usize,
+}
+fn plan_wave_read<A>(
+    file: &mut std::fs::File,
     bits: Option<u16>,
     float_only: bool,
     cancel: Option<&fvid_control::CancelFlag>,
     max_packet_bytes: usize,
     max_packets: Option<u64>,
-    mut admit: A,
-    mut block: F,
-) -> Result<(AudioDecodeStats, Vec<u8>)>
+    admit: &mut A,
+) -> Result<WaveReadPlan>
 where
-    F: FnMut(usize) -> Result<()>,
     A: FnMut(&mut std::fs::File, &crate::owned_wave_inspect::WaveInfo, usize) -> Result<()>,
 {
     let check = || {
@@ -490,9 +495,7 @@ where
             Ok(())
         }
     };
-    check()?;
-    use std::io::{Read, Seek, SeekFrom};
-    let info = crate::owned_wave_inspect::inspect(&mut file, cancel).map_err(|e| e.to_string())?;
+    let info = crate::owned_wave_inspect::inspect(file, cancel).map_err(|e| e.to_string())?;
     if (float_only && !info.float) || bits.is_some_and(|bits| info.bits_per_sample != bits) {
         return Err(
             "mix-audio requires float PCM inputs (flt); integer formats are not qualified".into(),
@@ -516,8 +519,143 @@ where
     if size == 0 {
         return Err("packet limit leaves no decoded audio samples".into());
     }
-    admit(&mut file, &info, size)?;
+    admit(file, &info, size)?;
     check()?;
+    Ok(WaveReadPlan { info, size, capacity, rate, frame_bytes })
+}
+fn validate_pcm_block(info: &crate::owned_wave_inspect::WaveInfo, bytes: &[u8]) -> Result<()> {
+    let width = usize::from(info.bits_per_sample / 8);
+    if info.float
+        && bytes.chunks_exact(width).any(|sample| {
+            if width == 4 {
+                !f32::from_le_bytes(sample.try_into().unwrap()).is_finite()
+            } else {
+                !f64::from_le_bytes(sample.try_into().unwrap()).is_finite()
+            }
+        })
+    {
+        return Err("non-finite PCM sample".into());
+    }
+    if !info.float && info.valid_bits < info.bits_per_sample {
+        let padding_mask = (1u32 << (info.bits_per_sample - info.valid_bits)) - 1;
+        if bytes.chunks_exact(width).any(|sample| {
+            let mut packed = [0u8; 4];
+            packed[..width].copy_from_slice(sample);
+            u32::from_le_bytes(packed) & padding_mask != 0
+        }) {
+            return Err("nonzero PCM padding bits".into());
+        }
+    }
+    Ok(())
+}
+fn sample_format_name(info: &crate::owned_wave_inspect::WaveInfo) -> String {
+    let width = usize::from(info.bits_per_sample / 8);
+    if info.float {
+        if width == 4 { "flt".into() } else { "dbl".into() }
+    } else {
+        match width {
+            1 => "u8".into(),
+            2 => "s16".into(),
+            _ => "s32".into(),
+        }
+    }
+}
+/// Decode a WAVE payload one bounded block at a time into `on_block`, so an
+/// export never needs the whole stream resident. `admit` sees the total size
+/// before the first byte is read and remains the only memory gate.
+pub(crate) fn stream_wave_from_file_with_admission<B, A>(
+    mut file: std::fs::File,
+    bits: Option<u16>,
+    float_only: bool,
+    cancel: Option<&fvid_control::CancelFlag>,
+    max_packet_bytes: usize,
+    max_packets: Option<u64>,
+    mut admit: A,
+    mut on_block: B,
+) -> Result<AudioDecodeStats>
+where
+    B: FnMut(&[u8]) -> Result<()>,
+    A: FnMut(&mut std::fs::File, &crate::owned_wave_inspect::WaveInfo, usize) -> Result<()>,
+{
+    use std::io::{Read, Seek, SeekFrom};
+    let check = || {
+        if cancel.is_some_and(|flag| flag.is_cancelled()) {
+            Err("media operation cancelled".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    let plan = plan_wave_read(
+        &mut file,
+        bits,
+        float_only,
+        cancel,
+        max_packet_bytes,
+        max_packets,
+        &mut admit,
+    )?;
+    file.seek(SeekFrom::Start(plan.info.data_offset))
+        .map_err(|e| e.to_string())?;
+    let mut buffer = vec![0u8; plan.capacity.min(plan.size)];
+    let mut remaining = plan.size;
+    let mut blocks = 0u64;
+    while remaining > 0 {
+        check()?;
+        let want = plan.capacity.min(remaining);
+        let bytes = &mut buffer[..want];
+        file.read_exact(bytes).map_err(|e| e.to_string())?;
+        validate_pcm_block(&plan.info, bytes)?;
+        blocks += 1;
+        on_block(bytes)?;
+        check()?;
+        remaining -= want;
+    }
+    Ok(AudioDecodeStats {
+        sample_frames: (plan.size / plan.frame_bytes) as u64,
+        decoded_frames: blocks,
+        sample_rate: plan.rate,
+        channels: i32::from(plan.info.channels),
+        sample_format: sample_format_name(&plan.info),
+        planar_interleave_bytes: 0,
+        decode_errors: 0,
+    })
+}
+pub(crate) fn read_wave_from_file_with_admission<F, A>(
+    mut file: std::fs::File,
+    bits: Option<u16>,
+    float_only: bool,
+    cancel: Option<&fvid_control::CancelFlag>,
+    max_packet_bytes: usize,
+    max_packets: Option<u64>,
+    mut admit: A,
+    mut block: F,
+) -> Result<(AudioDecodeStats, Vec<u8>)>
+where
+    F: FnMut(usize) -> Result<()>,
+    A: FnMut(&mut std::fs::File, &crate::owned_wave_inspect::WaveInfo, usize) -> Result<()>,
+{
+    use std::io::{Read, Seek, SeekFrom};
+    let check = || {
+        if cancel.is_some_and(|flag| flag.is_cancelled()) {
+            Err("media operation cancelled".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    let plan = plan_wave_read(
+        &mut file,
+        bits,
+        float_only,
+        cancel,
+        max_packet_bytes,
+        max_packets,
+        &mut admit,
+    )?;
+    let info = plan.info;
+    let size = plan.size;
+    let capacity = plan.capacity;
     let mut pcm = Vec::new();
     pcm.try_reserve_exact(size)
         .map_err(|_| "cannot allocate WAVE PCM payload")?;
@@ -525,51 +663,21 @@ where
     file.seek(SeekFrom::Start(info.data_offset))
         .map_err(|e| e.to_string())?;
     let mut blocks = 0;
-    let width = usize::from(info.bits_per_sample / 8);
     for bytes in pcm.chunks_mut(capacity) {
         check()?;
         file.read_exact(bytes).map_err(|e| e.to_string())?;
-        if info.float
-            && bytes.chunks_exact(width).any(|sample| {
-                if width == 4 {
-                    !f32::from_le_bytes(sample.try_into().unwrap()).is_finite()
-                } else {
-                    !f64::from_le_bytes(sample.try_into().unwrap()).is_finite()
-                }
-            })
-        {
-            return Err("non-finite PCM sample".into());
-        }
-        if !info.float && info.valid_bits < info.bits_per_sample {
-            let padding_mask = (1u32 << (info.bits_per_sample - info.valid_bits)) - 1;
-            if bytes.chunks_exact(width).any(|sample| {
-                let mut packed = [0u8; 4];
-                packed[..width].copy_from_slice(sample);
-                u32::from_le_bytes(packed) & padding_mask != 0
-            }) {
-                return Err("nonzero PCM padding bits".into());
-            }
-        }
+        validate_pcm_block(&info, bytes)?;
         blocks += 1;
         block(bytes.len())?;
         check()?;
     }
     Ok((
         AudioDecodeStats {
-            sample_frames: (size / frame_bytes) as u64,
+            sample_frames: (size / plan.frame_bytes) as u64,
             decoded_frames: blocks,
-            sample_rate: rate,
+            sample_rate: plan.rate,
             channels: i32::from(info.channels),
-            sample_format: if info.float {
-                if width == 4 { "flt" } else { "dbl" }
-            } else {
-                match width {
-                    1 => "u8",
-                    2 => "s16",
-                    _ => "s32",
-                }
-            }
-            .into(),
+            sample_format: sample_format_name(&info),
             planar_interleave_bytes: 0,
             decode_errors: 0,
         },

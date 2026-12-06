@@ -1,7 +1,7 @@
 //! Owned PCM WAV writers, independent of libav.
 type Result<T> = std::result::Result<T, String>;
 use std::cell::Cell;
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 
 thread_local! {
@@ -37,6 +37,300 @@ pub(crate) fn capture_in_memory_wave<T, F: FnOnce(&Path) -> Result<T>>(
         .ok_or("in-memory WAVE capture lost")?;
     Ok((out, bytes))
 }
+
+/// True while this thread exports into an in-memory WAVE capture rather than a
+/// file. The capture sink holds the whole stream, so admission has to charge
+/// the output length for it.
+pub(crate) fn capture_active() -> bool {
+    IN_MEMORY_CAPTURE.with(|slot| {
+        let held = slot.take();
+        let active = held.is_some();
+        slot.set(held);
+        active
+    })
+}
+
+/// Reserved output that is removed unless the write publishes it.
+struct Temporary(PathBuf);
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Layout choice is independent of the sample count, so a stream can write a
+/// placeholder header and rewrite it once the payload length is known.
+fn wave_layout<const WIDTH: usize>(channels: i32, mask: u32) -> bool {
+    mask != 0 || (WIDTH == 8 && channels > 2)
+}
+
+fn wave_header<const WIDTH: usize>(
+    sample_rate: i32,
+    channels: i32,
+    count: usize,
+    integer: bool,
+    mask: u32,
+    padding: u64,
+    info_len: usize,
+) -> Result<(Vec<u8>, u64)> {
+    let data_bytes = (count as u64)
+        .checked_mul(WIDTH as u64)
+        .ok_or("wav data size overflow")?;
+    let extensible = wave_layout::<WIDTH>(channels, mask);
+    let header_bytes = if extensible { 80u64 } else { 44 };
+    let riff_size = data_bytes
+        .checked_add(header_bytes - 8 + padding)
+        .and_then(|n| n.checked_add(info_len as u64))
+        .ok_or("wav riff size overflow")?;
+    if riff_size > u32::MAX as u64 || data_bytes > u32::MAX as u64 {
+        return Err("wav payload exceeds 4 GiB".into());
+    }
+    let mut header = if extensible {
+        crate::owned_wav::pcm_wav_header(
+            sample_rate as u32,
+            channels as u16,
+            count as u64 / channels as u64,
+            mask,
+            (WIDTH * 8) as u16,
+            integer,
+        )?
+    } else {
+        let block_align = (channels as u16)
+            .checked_mul(WIDTH as u16)
+            .ok_or("wav block align overflow")?;
+        let byte_rate = (sample_rate as u32)
+            .checked_mul(u32::from(block_align))
+            .ok_or("wav byte rate overflow")?;
+        let mut header = [0u8; 44];
+        header[0..4].copy_from_slice(b"RIFF");
+        header[8..12].copy_from_slice(b"WAVE");
+        header[12..16].copy_from_slice(b"fmt ");
+        header[16..20].copy_from_slice(&16u32.to_le_bytes());
+        header[20..22].copy_from_slice(&(if integer { 1u16 } else { 3 }).to_le_bytes());
+        header[22..24].copy_from_slice(&(channels as u16).to_le_bytes());
+        header[24..28].copy_from_slice(&(sample_rate as u32).to_le_bytes());
+        header[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+        header[32..34].copy_from_slice(&block_align.to_le_bytes());
+        header[34..36].copy_from_slice(&((WIDTH * 8) as u16).to_le_bytes());
+        header[36..40].copy_from_slice(b"data");
+        header[40..44].copy_from_slice(&(data_bytes as u32).to_le_bytes());
+        header.to_vec()
+    };
+    header[4..8].copy_from_slice(&(riff_size as u32).to_le_bytes());
+    Ok((header, riff_size))
+}
+
+/// Streaming counterpart of [`write_pcm_wave`]: payload bytes reach the file as
+/// the DSP produces them, so an export never holds the decoded stream in
+/// memory. The header is rewritten once the frame count is known, which keeps
+/// the published bytes identical to the buffered writers.
+pub(crate) struct WaveStreamWriter<const WIDTH: usize, F: FnMut() -> Result<()>> {
+    destination: PathBuf,
+    sample_rate: i32,
+    channels: i32,
+    integer: bool,
+    mask: u32,
+    samples: usize,
+    carry: [u8; 8],
+    carried: usize,
+    file: Option<(Temporary, std::io::BufWriter<std::fs::File>)>,
+    memory: Option<Vec<u8>>,
+    check: F,
+}
+
+impl<const WIDTH: usize, F: FnMut() -> Result<()>> WaveStreamWriter<WIDTH, F> {
+    fn store(&mut self, bytes: &[u8]) -> Result<()> {
+        if let Some(memory) = self.memory.as_mut() {
+            memory.extend_from_slice(bytes);
+        } else if let Some((_, file)) = self.file.as_mut() {
+            file.write_all(bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+    fn pump(&mut self, mut bytes: &[u8]) -> Result<()> {
+        if self.carried > 0 {
+            let take = (WIDTH - self.carried).min(bytes.len());
+            self.carry[self.carried..self.carried + take].copy_from_slice(&bytes[..take]);
+            self.carried += take;
+            bytes = &bytes[take..];
+            if self.carried < WIDTH {
+                // The sample is still incomplete; keep the carry for the next
+                // write instead of dropping these bytes.
+                return Ok(());
+            }
+            let sample = self.carry;
+            self.samples += 1;
+            self.poll()?;
+            self.store(&sample[..WIDTH])?;
+            self.carried = 0;
+        }
+        let whole = bytes.len() / WIDTH * WIDTH;
+        for sample in bytes[..whole].chunks_exact(WIDTH) {
+            self.samples += 1;
+            self.poll()?;
+            self.store(sample)?;
+        }
+        let tail = bytes.len() - whole;
+        self.carry[..tail].copy_from_slice(&bytes[whole..]);
+        self.carried = tail;
+        Ok(())
+    }
+    fn poll(&mut self) -> Result<()> {
+        if self.samples % 16384 == 0 {
+            // `finish` can only publish a RIFF payload that fits 32 bits, so a
+            // stream past that limit has to stop here rather than spill the
+            // whole export into the temporary file first.
+            if self.samples as u64 * WIDTH as u64 > u32::MAX as u64 {
+                return Err("wav payload exceeds 4 GiB".into());
+            }
+            (self.check)()?;
+        }
+        Ok(())
+    }
+    pub(crate) fn finish(mut self, info_chunks: &[u8]) -> Result<u64> {
+        if self.carried != 0 {
+            return Err("incomplete PCM sample".into());
+        }
+        if self.samples % self.channels as usize != 0 {
+            return Err("incomplete WAV channel frame".into());
+        }
+        let padding = (self.samples as u64 * WIDTH as u64) % 2;
+        let (header, _) = wave_header::<WIDTH>(
+            self.sample_rate,
+            self.channels,
+            self.samples,
+            self.integer,
+            self.mask,
+            padding,
+            info_chunks.len(),
+        )?;
+        (self.check)()?;
+        let frames = self.samples as u64 / self.channels as u64;
+        if self.memory.is_some() {
+            let mut memory = self.memory.take().unwrap();
+            memory[..header.len()].copy_from_slice(&header);
+            if padding != 0 {
+                memory.push(0);
+            }
+            memory.extend_from_slice(info_chunks);
+            (self.check)()?;
+            IN_MEMORY_CAPTURE.with(|slot| {
+                if let Some((sentinel, _)) = slot.take() {
+                    slot.set(Some((sentinel, memory)));
+                }
+            });
+            return Ok(frames);
+        }
+        let (temporary, mut output) = self.file.take().unwrap();
+        if padding != 0 {
+            output.write_all(&[0]).map_err(|e| e.to_string())?;
+        }
+        output.write_all(info_chunks).map_err(|e| e.to_string())?;
+        output.flush().map_err(|e| e.to_string())?;
+        let mut file = output
+            .into_inner()
+            .map_err(|e| e.error().to_string())?;
+        file.rewind().map_err(|e| e.to_string())?;
+        file.write_all(&header).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        (self.check)()?;
+        crate::owned_publish::publish_file(&temporary.0, &self.destination)
+            .map_err(|e| format!("publish WAV: {e}"))?;
+        Ok(frames)
+    }
+}
+
+impl<const WIDTH: usize, F: FnMut() -> Result<()>> Write for WaveStreamWriter<WIDTH, F> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let len = bytes.len();
+        self.pump(bytes).map_err(std::io::Error::other)?;
+        Ok(len)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self.file.as_mut() {
+            Some((_, file)) => file.flush(),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Begin a streaming WAVE export, or capture it in RAM when `destination` is the
+/// active [`capture_in_memory_wave`] sentinel.
+pub(crate) fn create_wave_stream_writer<const WIDTH: usize, F: FnMut() -> Result<()>>(
+    destination: &Path,
+    sample_rate: i32,
+    channels: i32,
+    integer: bool,
+    mask: u32,
+    check: F,
+) -> Result<WaveStreamWriter<WIDTH, F>> {
+    let mut writer = WaveStreamWriter {
+        destination: destination.to_path_buf(),
+        sample_rate,
+        channels,
+        integer,
+        mask,
+        samples: 0,
+        carry: [0u8; 8],
+        carried: 0,
+        file: None,
+        memory: None,
+        check,
+    };
+    (writer.check)()?;
+    if destination.symlink_metadata().is_ok() {
+        return Err("output already exists".into());
+    }
+    if sample_rate <= 0 || !(1..=255).contains(&channels) {
+        return Err("invalid wav rate/channel count".into());
+    }
+    if mask != 0 && mask.count_ones() > channels as u32 {
+        return Err("invalid WAV channel mask".into());
+    }
+    let header = wave_header::<WIDTH>(sample_rate, channels, 0, integer, mask, 0, 0)?.0;
+    let is_in_memory = IN_MEMORY_CAPTURE.with(|slot| {
+        let current = slot.take();
+        let matched = current
+            .as_ref()
+            .is_some_and(|(sentinel, _)| sentinel.as_path() == destination);
+        slot.set(current);
+        matched
+    });
+    if is_in_memory {
+        let mut memory = Vec::new();
+        memory.extend_from_slice(&header);
+        writer.memory = Some(memory);
+        return Ok(writer);
+    }
+    let directory = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut reserved = None;
+    for _ in 0..100 {
+        let attempt = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = directory.join(format!(".fvid-wav-{}-{attempt}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => {
+                reserved = Some((Temporary(path), file));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let (temporary, mut file) = reserved.ok_or("cannot reserve temporary output")?;
+    file.write_all(&header).map_err(|e| e.to_string())?;
+    writer.file = Some((temporary, std::io::BufWriter::new(file)));
+    Ok(writer)
+}
+
 
 /// Write IEEE float little-endian WAV without lavf mux overhead.
 pub fn write_wav_f32le(
@@ -116,6 +410,10 @@ pub(crate) fn write_wav_f32le_with_side_data_checked<F: FnMut() -> Result<()>>(
         check,
     )
 }
+/// Test-only fixture writer: production exports stream through
+/// `create_wave_stream_writer`, so nothing in the library builds a whole f64
+/// stream in memory any more.
+#[cfg(test)]
 pub(crate) fn write_wav_f64le_with_side_data_checked<F: FnMut() -> Result<()>>(
     destination: &Path,
     sample_rate: i32,
@@ -235,40 +533,16 @@ fn write_pcm_wave<const WIDTH: usize, F: FnMut() -> Result<()>>(
         return Err("wav payload exceeds 4 GiB".into());
     }
     let build_header = || -> Result<Vec<u8>> {
-        let block_align = (channels as u16)
-            .checked_mul(WIDTH as u16)
-            .ok_or("wav block align overflow")?;
-        let byte_rate = (sample_rate as u32)
-            .checked_mul(u32::from(block_align))
-            .ok_or("wav byte rate overflow")?;
-        let mut header = [0u8; 44];
-        header[0..4].copy_from_slice(b"RIFF");
-        header[4..8].copy_from_slice(&(riff_size as u32).to_le_bytes());
-        header[8..12].copy_from_slice(b"WAVE");
-        header[12..16].copy_from_slice(b"fmt ");
-        header[16..20].copy_from_slice(&16u32.to_le_bytes());
-        header[20..22].copy_from_slice(&(if integer { 1u16 } else { 3 }).to_le_bytes());
-        header[22..24].copy_from_slice(&(channels as u16).to_le_bytes());
-        header[24..28].copy_from_slice(&(sample_rate as u32).to_le_bytes());
-        header[28..32].copy_from_slice(&byte_rate.to_le_bytes());
-        header[32..34].copy_from_slice(&block_align.to_le_bytes());
-        header[34..36].copy_from_slice(&((WIDTH * 8) as u16).to_le_bytes());
-        header[36..40].copy_from_slice(b"data");
-        header[40..44].copy_from_slice(&(data_bytes as u32).to_le_bytes());
-        let mut header = if extensible {
-            crate::owned_wav::pcm_wav_header(
-                sample_rate as u32,
-                channels as u16,
-                count as u64 / channels as u64,
-                mask,
-                (WIDTH * 8) as u16,
-                integer,
-            )?
-        } else {
-            header.to_vec()
-        };
-        header[4..8].copy_from_slice(&(riff_size as u32).to_le_bytes());
-        Ok(header)
+        wave_header::<WIDTH>(
+            sample_rate,
+            channels,
+            count,
+            integer,
+            mask,
+            padding,
+            info_chunks.len(),
+        )
+        .map(|(header, _)| header)
     };
     let is_in_memory = IN_MEMORY_CAPTURE.with(|slot| {
         let current = slot.take();
@@ -304,12 +578,6 @@ fn write_pcm_wave<const WIDTH: usize, F: FnMut() -> Result<()>>(
             }
         });
         return Ok(());
-    }
-    struct Temporary(std::path::PathBuf);
-    impl Drop for Temporary {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
-        }
     }
     let directory = destination
         .parent()
@@ -490,5 +758,70 @@ mod integer_tests {
         assert!(write_wav_integer_le(&path, 48000, 2, 16, &[1, 2], 0).is_err());
         assert!(!path.exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fvid-wav-stream-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn streamed_export_stops_before_the_payload_leaves_the_4_gib_riff_limit() {
+        let dir = scratch("overflow");
+        let mut writer = create_wave_stream_writer::<8, _>(
+            &dir.join("overflow.wav"),
+            48_000,
+            2,
+            false,
+            0,
+            || Ok(()),
+        )
+        .unwrap();
+        // One poll interval short of the limit, so the next block crosses it.
+        writer.samples = (u32::MAX as usize / 8 / 16_384) * 16_384;
+        let error = writer.write(&[0u8; 16_384 * 8]).unwrap_err();
+        assert_eq!(error.to_string(), "wav payload exceeds 4 GiB");
+        drop(writer);
+        let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert!(leftovers.is_empty(), "temporary payload survived: {leftovers:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn streamed_export_publishes_the_buffered_writer_bytes() {
+        let dir = scratch("identity");
+        let samples: Vec<f64> = (0..1000).map(|i| f64::from(i) * 0.25 - 100.0).collect();
+        let payload: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let buffered = dir.join("buffered.wav");
+        write_wav_f64le(&buffered, 48_000, 2, &samples).unwrap();
+
+        let streamed = dir.join("streamed.wav");
+        let mut writer =
+            create_wave_stream_writer::<8, _>(&streamed, 48_000, 2, false, 0, || Ok(())).unwrap();
+        // Unaligned writes keep the sample carry between blocks populated.
+        for chunk in payload.chunks(7) {
+            writer.write_all(chunk).unwrap();
+        }
+        assert_eq!(writer.finish(&[]).unwrap(), 500);
+        let expected = std::fs::read(&buffered).unwrap();
+        assert_eq!(std::fs::read(&streamed).unwrap(), expected);
+
+        let (_, captured) = capture_in_memory_wave(|sentinel| {
+            let mut writer =
+                create_wave_stream_writer::<8, _>(sentinel, 48_000, 2, false, 0, || Ok(()))?;
+            writer.write_all(&payload).map_err(|e| e.to_string())?;
+            writer.finish(&[])
+        })
+        .unwrap();
+        assert_eq!(captured, expected);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

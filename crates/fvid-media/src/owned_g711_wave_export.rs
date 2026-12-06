@@ -39,7 +39,6 @@ fn open_from_file_and_law(
     if !crate::owned_audio_export::simple_options(options) {
         return Err("WAVE has only stream 0".into());
     }
-    admit(256 * 1024, options)?;
     let shape = crate::owned_wave_inspect::inspect_g711(&mut file, options.cancel.as_ref(), law)
         .map_err(|e| e.to_string())?;
     if !(1..=255).contains(&shape.channels) {
@@ -57,7 +56,9 @@ fn open_from_file_and_law(
         usize::from(shape.channels)
             .checked_mul(2048 * 9)
             .and_then(|n| n.checked_add(wave_meta_bytes))
-            .and_then(|n| n.checked_add(256 * 1024))
+            // The spool sink is an 8 KiB `BufWriter` plus the RIFF header it
+            // builds before the first sample; nothing else is held per stream.
+            .and_then(|n| n.checked_add(8 * 1024 + 4096))
             .ok_or("G.711 decode reserve overflow")?,
         options,
     )?;

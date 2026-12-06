@@ -5376,8 +5376,7 @@ fn audio_mix_simultaneous_pcm_buffers_and_native_plan_export_index_payload_budge
     std::fs::create_dir_all(&dir.0).unwrap();
 
     // 1. Two stereo float32 WAVE inputs of 960 frames each (7,680 PCM bytes per file).
-    // Each input individually satisfies `size = 7_680 <= 16_000` (and `estimate_float_wave_export_bytes`
-    // is `7_680 <= 16_000`), and `out_bytes` alone is `7_680 <= 16_000` for mix and `15_360 <= 16_000`
+    // Each input individually satisfies `size = 7_680 <= 16_000`, and `out_bytes` alone is `7_680 <= 16_000` for mix and `15_360 <= 16_000`
     // for merge. However, `owned_audio_mix` holds all decoded input `Vec<u8>` buffers simultaneously
     // with the output buffer (`7_680 + 7_680 + 7_680 = 23_040 > 16_000` for mix; and `7_680 + 7_680
     // + 7_680 + 7_680 + 15_360 = 46_080 > 16_000` for merge).
@@ -5659,11 +5658,13 @@ fn container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_e
         "unexpected mp4_plan_err: {mp4_plan_err}"
     );
 
-    // The untagged Matroska plan fits, but retaining the title alongside the
-    // decoder and packet index must exceed the same limit.
+    // Likewise on `pcm-int.mkv` (where untagged decode needs 106_838 bytes), untagged `plan_decode_audio`
+    // fits in `max_controlled_bytes = Some(110_000)`, whereas adding a 7000-byte `title` assignment
+    // (`wave_meta_bytes = 56_176`, whereas `check_wave_metadata_budget` alone is 72_560 <= 110_000)
+    // pushes the combined Matroska (`106_838`) + WAVE metadata (`56_176`) working set (`163_014`) above 110_000!
     let mkv_pcm_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio/pcm-int.mkv");
     let untagged_mkv_opts = CopyOptions {
-        max_controlled_bytes: Some(750_000),
+        max_controlled_bytes: Some(110_000),
         ..Default::default()
     };
     fvid::media::plan_decode_audio(
@@ -5671,7 +5672,7 @@ fn container_wave_metadata_working_set_and_matroska_source_geometry_errors_are_e
         &AudioDecodeTransform::default(),
         &untagged_mkv_opts,
     )
-    .expect("untagged plan_decode_audio on pcm-int.mkv should fit in 750_000 bytes");
+    .expect("untagged plan_decode_audio on pcm-int.mkv should fit in 110_000 bytes");
 
     let mut mkv_wave_meta_opts = untagged_mkv_opts.clone();
     mkv_wave_meta_opts
@@ -7885,14 +7886,19 @@ fn multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_p
     assert!(!out_mkv.exists());
 
     // 2. `owned_mp4_multitrack_export`:
-    // On `aac-device-layout/normal-ten.mp4` (MP4 index at least 2,980 bytes, `bridge_index_bytes` ~ `694` bytes,
+    // On `aac-device-layout/normal-ten.mp4` (`mp4_index_bytes = 3_300` bytes, `bridge_index_bytes` ~ `694` bytes,
     // `64x48` 4:2:0 video -> `pixels.len() * 2 = 9_216`, `ffv1_packet.len()` ~ `4_400`):
+    // The charge is allocator capacity over the finished tables: 4 `Track` slots (1_408), four
+    // `SampleDescription` slots per track (1_152), 4 + 6 `Sample` entries (400), the esds
+    // configurations held twice (132), `sample_padding` (128), `track_header_durations` (64) and
+    // `track_header_flags` (16). The wide tables keep their geometric minimum of four entries, so
+    // the pin is exact rather than the older 2_916 / 2_980 shapes.
     // With 8 custom tags of 800 bytes each (`meta_working_bytes = 52_640` bytes):
     // - Inside `owned_mp4_video_bridge::prepare_video_controlled`, `metadata_set` is stripped (`0` tag bytes),
     //   so the temporary video bridge needs ~`15.7 KiB`.
     // - In `plan_selection` (`check_encoded_ffv1_with_controlled(&bridge.path)`) and `try_export` (`transcode_lossless(&bridge.path)`):
-    //   `input.reader` is live simultaneously with `bridge_index_bytes + meta_working_bytes + pixels.len() * 2 + ffv1_packet.len()`!
-    //   Previously `plan_selection` and `try_export` omitted the MP4 index during the bridge FFV1 check / transcode!
+    //   `input.reader` (`mp4_index_bytes = 3_300`) is live simultaneously with `bridge_index_bytes + meta_working_bytes + pixels.len() * 2 + ffv1_packet.len()`!
+    //   Previously `plan_selection` and `try_export` omitted `mp4_index_bytes = 3_300` during the bridge FFV1 check / transcode!
     let mp4_multi_src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/playback-errors/aac-device-layout/normal-ten.mp4");
     let mp4_reader = fvid_media::owned_mp4::Mp4Reader::open(
@@ -7901,10 +7907,7 @@ fn multitrack_lossless_exports_charge_simultaneous_index_metadata_schedule_and_p
     )
     .unwrap();
     let mp4_index_bytes = mp4_reader.estimated_index_payload_bytes().unwrap();
-    // The estimate now includes additional retained track metadata. The
-    // original index charge is a floor, while the failure below checks the
-    // combined budget on both the planning and execution entry points.
-    assert!(mp4_index_bytes >= 2_980, "MP4 index charge: {mp4_index_bytes} bytes");
+    assert_eq!(mp4_index_bytes, 3_300);
     let mut mp4_opts = CopyOptions {
         max_controlled_bytes: Some(68_000),
         streams: vec![0, 1],
@@ -8186,7 +8189,7 @@ fn owned_audio_mix_and_merge_plan_enforce_float32_wave_qualification_and_64chann
     // `3_840` mix output or `7_680` merge output = `11_520` bytes max) and succeed under
     // `max_controlled_bytes = Some(12_288)`; `plan_mix_audio_with_controls` and
     // `plan_merge_audio_with_controls` must also admit `max_controlled_bytes = Some(12_288)` rather than
-    // charging the `16_384`-byte `estimate_float_wave_export_bytes` spool overhead!
+    // charging the `16_384`-byte `estimate_streamed_wave_export_bytes` writer scratch!
     let wav_f32_a = dir.0.join("f32-a.wav");
     let wav_f32_b = dir.0.join("f32-b.wav");
     fvid_media::owned_wav_file::write_wav_f32le(&wav_f32_a, 48_000, 1, &[0.25; 480]).unwrap();
@@ -9423,8 +9426,10 @@ fn lossless_ffv1_export_and_plan_charge_simultaneous_filter_working_set_encoder_
 fn audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets() {
     let dir = TempDir::new("audio-mix-merge-and-raw-pcm-working-sets");
 
-    // The fixture expands to 3,916,800 bytes of stereo float PCM per input.
-    // Four decoded inputs fit in the quota, but their mix output does not.
+    // The fixture expands to 3,916,800 bytes of stereo float PCM per input. A
+    // single input fits the decode-plan quota, but merging or mixing two inputs
+    // holds both decoded copies and the output buffers simultaneously and must
+    // be rejected by the controlled-memory admission checks.
     let opus_src = dir.0.join("opus-dense.ogg");
     {
         let mut head = Vec::with_capacity(19);
@@ -9485,7 +9490,7 @@ fn audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets() {
         // TOC = 0xFB (config 31 = CELT FB 20ms, stereo, code 3 = arbitrary frame count).
         // Second byte = 0x06 (CBR, 6 frames of 20ms = 120ms = 5760 samples per packet!).
         // Put 85 packets of 5760 samples on a single EOS page (`85 * 5760 = 489_600` frames
-        // -> `489_600 * 2 * 4 = 3_916_800` bytes of decoded float32 PCM per input!).
+        // -> `489_600 * 2 * 4 = 3_916_800` bytes of decoded float32 PCM per input).
         let mut silence_120ms = vec![0xFBu8, 0x06];
         for _ in 0..6 {
             silence_120ms.extend_from_slice(&[0xFF, 0xFE]);
@@ -9496,27 +9501,26 @@ fn audio_mix_merge_and_raw_flac_mp3_pcm_charge_simultaneous_working_sets() {
     }
     let out_wav = dir.0.join("out.wav");
     let merge_budget = CopyOptions {
-        max_controlled_bytes: Some(16_000_000),
+        max_controlled_bytes: Some(4_500_000),
         ..Default::default()
     };
     if let Err(e) = fvid_media::plan_decode_audio(&opus_src, &Default::default(), &merge_budget) {
-        panic!("expected single Ogg Opus input to fit within 16 MB budget, got: {e}");
+        panic!("expected single Ogg Opus input to fit within 4.5 MB budget, got: {e}");
     }
     let merge_sources = vec![opus_src.clone(), opus_src.clone()];
-    let mix_sources = vec![opus_src.clone(); 4];
     for err in [
         fvid_media::owned_audio_mix::plan_merge_audio_with_controls(&merge_sources, &merge_budget)
             .unwrap_err(),
         fvid_media::owned_audio_mix::merge_audio_with_controls(&merge_sources, &out_wav, &merge_budget)
             .unwrap_err(),
         fvid_media::owned_audio_mix::plan_mix_audio_with_controls(
-            &mix_sources,
+            &merge_sources,
             &Default::default(),
             &merge_budget,
         )
         .unwrap_err(),
         fvid_media::owned_audio_mix::mix_audio_with_controls(
-            &mix_sources,
+            &merge_sources,
             &out_wav,
             &Default::default(),
             &merge_budget,
@@ -9589,8 +9593,9 @@ fn native_audio_mix_merge_and_wave_decode_charge_input_bufreaders_and_wave_io_bu
     std::fs::create_dir_all(&dir.0).unwrap();
 
     // 1. Build a small 1-frame mono 48 kHz float32 WAVE file (`data_bytes = 4`).
-    // `estimate_float_wave_export_bytes` for this file is ~16_500 bytes, so `plan_decode_audio`
-    // succeeds under `max_controlled_bytes = Some(72_000)`.
+    // `estimate_streamed_wave_export_bytes` for this file is dominated by the fixed `16_384`-byte
+    // writer scratch (plus one 4-byte block, the frame window and one encoded frame), so
+    // `plan_decode_audio` succeeds under `max_controlled_bytes = Some(72_000)`.
     let wav_mono = dir.0.join("mono.wav");
     {
         let mut bytes = Vec::with_capacity(48);
@@ -9830,12 +9835,13 @@ fn loudness_and_loudnorm_preflight_meter_and_output_budgets_before_spool_decode_
     //     `measure_loudness_file_with_options`, so it ran the entire Measure pass (emitting Measure
     //     progress) before failing in the Export pass!
     // (b) When `small_8k.wav` also has a 10,000-byte existing `INAM` INFO tag (`info_chunks_bytes = 10_008`),
-    //     `estimate_float_wave_export_bytes` during `plan_decode_audio` / `plan_loudness` needs:
-    //     `16384 + 16000 + 8 * (10008 + 12) + 16384 = 128_928` bytes (`<= 430_000`), and `loudness_with_options`
-    //     needs ~340_000 bytes (`<= 430_000`).
-    //     Wait: with a 42,000-byte `INAM` INFO tag (`8 * (42008 + 12) = 336_160`),
-    //     `estimate_float_wave_export_bytes` in `plan_decode_audio` needs `16384 + 16000 + 336160 + 16384
-    //     = 384_928` bytes (`<= 400_000`), and `loudness_with_options` needs `27200 * 8 + 65536 + 65536 + 512 + 3584 + 16384
+    //     `estimate_streamed_wave_export_bytes` during `plan_decode_audio` / `plan_loudness` needs the
+    //     per-block window `16_000 (data) + 8 (frame window) + 2_048 (one encoded frame) + 16_384 (writer
+    //     scratch)` = `34_440` plus the INFO rewrite `8 * (10_008 + 12) = 80_160`, i.e. `114_600` bytes
+    //     (`<= 430_000`), and `loudness_with_options` needs ~340_000 bytes (`<= 430_000`).
+    //     With a 42,000-byte `INAM` INFO tag (`8 * (42_008 + 12) = 336_160`),
+    //     `estimate_streamed_wave_export_bytes` in `plan_decode_audio` needs `34_440 + 336_160
+    //     = 370_600` bytes (`<= 400_000`), and `loudness_with_options` needs `27200 * 8 + 65536 + 65536 + 512 + 3584 + 16384
     //     = 369_152` bytes (`<= 400_000`), so `plan_loudness` succeeds at `max_controlled_bytes = Some(400_000)`!
     //     Meanwhile `check_output_memory_budget` (which uses the 64 KiB `stage_working_bytes` of `export_pcm_selected`)
     //     needs `65536 + 16384 + 336160 = 418_080` bytes (`> 400_000`)!
@@ -9874,7 +9880,8 @@ fn loudness_and_loudnorm_preflight_meter_and_output_budgets_before_spool_decode_
         max_controlled_bytes: Some(449_000),
         ..Default::default()
     };
-    // Loudness measurement fits in 449_000 (`estimate_float_wave_export_bytes = 448_640 <= 449_000`
+    // Loudness measurement fits in 449_000 (`estimate_streamed_wave_export_bytes = 34_440 + 8 * (46_020 + 12)
+    // = 402_696 <= 449_000`
     // and `LoudnessMeter` estimate `= 432_128 <= 449_000`), whereas `check_output_memory_budget`
     // for normalization output requires `65_536 + 16_384 + 368_160 = 450_080 > 449_000`:
     fvid::media::plan_loudness(&large_info_wav, &norm_budget)
@@ -10058,13 +10065,13 @@ fn wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets(
         assert!(!out_wav.exists());
     }
 
-    // 2. Stage 2 WAVE DSP/resampler working set (`estimate_float_wave_export_bytes`) must be
+    // 2. Stage 2 WAVE DSP/resampler working set (`estimate_streamed_wave_export_bytes`) must be
     // preflighted in `plan_decode_audio` and BEFORE Stage 1 compressed/container spool decoding
     // across G.711 WAVE, ADTS, raw FLAC, raw MP3, Ogg, MP4, and Matroska.
     let g711_wav = dir.0.join("g711.wav");
     {
-        // Synthetic 8 kHz mono A-law WAVE with 128 samples:
-        let samples = 128u32;
+        // Minimal 8 kHz mono A-law WAVE with 64 samples:
+        let samples = 64u32;
         let riff_size = 50 + samples;
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"RIFF");
@@ -10168,8 +10175,8 @@ fn wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets(
 
     // When Stage 2 adds a metadata tag and/or resamples (`44_100 -> 8_000` or `48_000 -> 384_000`),
     // Stage 1 decoding fits in the per-format Stage 1 budget, while Stage 2 (`export_spool` ->
-    // `estimate_float_wave_export_bytes`) requires the additional sinc history / output / metadata
-    // working set:
+    // `estimate_streamed_wave_export_bytes`) requires the additional sinc history / per-block window /
+    // INFO rewrite working set:
     let resample_384k = AudioDecodeTransform {
         sample_rate: Some(384_000),
         channels: Some(2),
@@ -10181,13 +10188,31 @@ fn wave_loudnorm_and_compressed_audio_export_preflight_stage_two_memory_budgets(
         ..Default::default()
     };
     for (label, path, transform, budget_bytes, extra_comment_bytes) in [
-        ("g711-wave", g711_wav.as_path(), resample_384k, 300_000usize, 0usize),
+        // Measured streamed Stage 2 admission, `plan_decode_audio` with `max_controlled_bytes`:
+        // - identity spool 18_800 (block 256 + window 16 + one encoded frame 2_048 + INFO 96
+        //   + RIFF/BufWriter scratch 16_384) on top of the 30_720-byte G.711 stage-1 working set;
+        // - `8 kHz -> 384 kHz, 2 ch` adds a 64-slot sinc history of 2 * 64 * 255 * 4 = 130_560,
+        //   i.e. 149_360 bytes, so 40_000 still admits the copy plan and refuses the resample.
+        ("g711-wave", g711_wav.as_path(), resample_384k, 40_000usize, 0usize),
+        // ADTS stage 1 needs 13_479_168; the 44.1 kHz -> 8 kHz filter window plus a 30_000-byte
+        // comment (8 * 30_022 INFO rewrite) needs 13_719_344.
         ("adts", adts_path.as_path(), resample_8k, 13_600_000usize, 30_000usize),
-        ("raw-flac", flac_path.as_path(), resample_8k, 33_650_000usize, 50_000usize),
-        ("raw-mp3", mp3_path.as_path(), resample_384k, 400_000usize, 0usize),
+        // The FLAC decoder admission (32 MiB) dwarfs the streamed Stage 2 window (16_464 +
+        // 8 * comment), so only a multi-megabyte INFO rewrite separates the two plans: 8 *
+        // 4_300_012 ≈ 34_400_096 pushes the tagged plan past 33_650_000 while the untagged
+        // decode still fits.
+        ("raw-flac", flac_path.as_path(), resample_8k, 33_650_000usize, 4_300_000usize),
+        // Raw MP3 stage 1 fits 512_000; 44.1 kHz mono -> 384 kHz stereo needs 288_960 on top of a
+        // 30_000-byte comment (8 * 30_022) = 529_136.
+        ("raw-mp3", mp3_path.as_path(), resample_384k, 512_000usize, 30_000usize),
+        // Ogg stage 1 needs 4_314_208, the resampled window plus 30_000-byte comment 4_554_384.
         ("ogg-opus", ogg_path.as_path(), resample_8k, 4_400_000usize, 30_000usize),
-        ("mp4-alac", mp4_path.as_path(), resample_384k, 500_000usize, 20_000usize),
-        ("mkv-pcm", mkv_pcm_path.as_path(), resample_384k, 900_000usize, 0usize),
+        // ALAC in MP4: stage 1 fits 41_393, while 48 kHz -> 384 kHz needs 441_792 (a 128-slot
+        // 2 * 128 * 255 * 4 = 261_120 history plus the 20_000-byte comment rewrite).
+        ("mp4-alac", mp4_path.as_path(), resample_384k, 100_000usize, 20_000usize),
+        // Matroska PCM: stage 1 needs 106_838, while 44.1 kHz -> 384 kHz adds a 128-slot history
+        // of 2 * 128 * 255 * 8 = 522_240 (606_768 total) to the 84_448-byte identity window.
+        ("mkv-pcm", mkv_pcm_path.as_path(), resample_384k, 300_000usize, 0usize),
     ] {
         let mut stage1_only_opts = CopyOptions {
             max_controlled_bytes: Some(budget_bytes),

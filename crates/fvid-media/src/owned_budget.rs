@@ -136,16 +136,20 @@ mod tests {
     }
 }
 
-/// Conservative admission estimate for the current owned WAVE export pipeline.
-/// Counts retained input, output vector growth/quantization, sinc history,
-/// INFO rewrite buffers and fixed I/O/stack scratch. This is not process RSS.
-pub fn estimate_float_wave_export_bytes(
+struct Geometry {
+    rate: i32,
+    channels: i32,
+    frames: u128,
+    output_frames: u128,
+    dsp_width: u128,
+}
+
+fn wave_geometry(
     info: &crate::owned_wave_inspect::WaveInfo,
     input_bytes: usize,
-    metadata_bytes: usize,
     transform: fvid_media_info::AudioDecodeTransform,
-    options: &CopyOptions,
-) -> Result<usize> {
+    _options: &CopyOptions,
+) -> Result<Geometry> {
     if !(if info.float {
         matches!(info.bits_per_sample, 32 | 64)
     } else {
@@ -168,6 +172,110 @@ pub fn estimate_float_wave_export_bytes(
     let frames = input_bytes as u128 / frame_bytes;
     let output_frames = (frames * rate as u128).div_ceil(u128::from(info.sample_rate));
     let dsp_width = if info.float { width } else { 8 };
+    Ok(Geometry {
+        rate,
+        channels,
+        frames,
+        output_frames,
+        dsp_width,
+    })
+}
+
+/// Admission estimate for the streaming WAVE export pipeline.
+///
+/// The export reads, filters, resamples and writes one bounded block at a
+/// time, so no term grows past one block: the charge is the reader block, the
+/// pending frame buffer, the integer normalization scratch, one encoded output
+/// frame, the sinc history window and the INFO rewrite buffers, each clamped to
+/// the stream length. This is retained allocator capacity, not process RSS.
+pub fn estimate_streamed_wave_export_bytes(
+    info: &crate::owned_wave_inspect::WaveInfo,
+    input_bytes: usize,
+    metadata_bytes: usize,
+    transform: fvid_media_info::AudioDecodeTransform,
+    options: &CopyOptions,
+) -> Result<usize> {
+    let Geometry {
+        rate,
+        channels,
+        frames,
+        output_frames,
+        dsp_width,
+    } = wave_geometry(info, input_bytes, transform, options)?;
+    // `plan_wave_read` caps each I/O block at 4096 frames or the packet limit,
+    // and `stream_wave_from_file_with_admission` never reserves past the stream.
+    let input_frame_bytes = frame_bytes_of(info);
+    let capacity = (4096 * input_frame_bytes)
+        .min(options.max_packet_bytes as u128 / input_frame_bytes * input_frame_bytes);
+    let block = capacity.min(input_bytes as u128);
+    // `FrameWindow` converts a frame-aligned bulk write in place, so only the
+    // residue of a partial write is buffered: one pending frame plus one
+    // per-sample resampler write.
+    let pending = 2 * (channels.max(0) as u128) * dsp_width;
+    // The normalization scratch holds one decoded block converted to the
+    // double-precision DSP width, so it scales with the byte block, not with
+    // the number of input frames in the stream.
+    let normalized = if info.float { 0 } else { block * 8 };
+    let encoded = 256 * 8;
+    let history = if rate as u32 == info.sample_rate {
+        0
+    } else {
+        // +1 radius protects against the floating-point ceil in the filter;
+        // the deque grows geometrically and may transiently retain old storage.
+        let radius = (32 * u128::from(info.sample_rate))
+            .div_ceil(rate as u128)
+            .max(32)
+            + 1;
+        let step = u128::from(info.sample_rate).div_ceil(rate as u128);
+        let held = frames.min(2 * radius + step + 2);
+        let slots = held
+            .checked_next_power_of_two()
+            .ok_or("sinc history estimate overflow")?
+            .max(4);
+        2 * slots * 255 * dsp_width
+    };
+    let assignments = options.metadata_set.iter().try_fold(0u128, |sum, (_, value)| {
+        sum.checked_add(value.len() as u128 + 10)
+            .ok_or("metadata estimate overflow")
+    })?;
+    let metadata = 8 * (metadata_bytes as u128 + assignments + 12);
+    let writer = 8 * 1024 + 4096 + 4 * 1024;
+    // An in-memory capture has no file to spill into, so its sink keeps the
+    // whole exported stream; only that mode is charged by length again.
+    let captured = if crate::owned_wav_file::capture_active() {
+        3 * output_frames * (channels.max(0) as u128) * dsp_width
+    } else {
+        0
+    };
+    let total =
+        block + pending + normalized + encoded + history + metadata + writer + captured;
+    usize::try_from(total).map_err(|_| "controlled memory estimate exceeds address space".into())
+}
+
+fn frame_bytes_of(info: &crate::owned_wave_inspect::WaveInfo) -> u128 {
+    u128::from(info.block)
+}
+
+/// Admission estimate for a WAVE export that materializes the whole decoded
+/// stream: counts retained input, output vector growth/quantization, sinc
+/// history, INFO rewrite buffers and fixed I/O/stack scratch. The shipped
+/// export path streams per block and uses
+/// [`estimate_streamed_wave_export_bytes`] instead; this stays as the public
+/// bound for callers that buffer the samples themselves. This is not process RSS.
+pub fn estimate_float_wave_export_bytes(
+    info: &crate::owned_wave_inspect::WaveInfo,
+    input_bytes: usize,
+    metadata_bytes: usize,
+    transform: fvid_media_info::AudioDecodeTransform,
+    options: &CopyOptions,
+) -> Result<usize> {
+    let Geometry {
+        rate,
+        channels,
+        frames,
+        output_frames,
+        dsp_width,
+    } = wave_geometry(info, input_bytes, transform, options)?;
     let output_bytes = output_frames * channels as u128 * dsp_width;
     let history = if rate as u32 == info.sample_rate {
         0
@@ -286,5 +394,58 @@ mod wave_estimate_tests {
                 assert!(with_tags > estimate);
             }
         }
+    }
+
+    #[test]
+    fn streaming_admission_is_bounded_by_blocks_not_stream_length() {
+        let frames = 1_000_000u64;
+        let width = 2usize;
+        let channels = 2usize;
+        let input_bytes = (frames as usize) * width * channels;
+        let info = crate::owned_wave_inspect::WaveInfo {
+            channel_mask_explicit: false,
+            sample_rate: 48_000,
+            channels: channels as u16,
+            bits_per_sample: 16,
+            float: false,
+            valid_bits: 16,
+            channel_mask: 3,
+            data_offset: 44,
+            sample_frames: frames,
+            block: (channels * width) as u16,
+            data_bytes: input_bytes as u32,
+            end: 44 + input_bytes as u64,
+        };
+        let transform = fvid_media_info::AudioDecodeTransform {
+            sample_rate: Some(48_000),
+            ..Default::default()
+        };
+        let estimate = estimate_streamed_wave_export_bytes(
+            &info,
+            input_bytes,
+            0,
+            transform,
+            &CopyOptions::default(),
+        )
+        .unwrap();
+        let block = (4096 * channels * width).min(input_bytes);
+        assert!(
+            estimate < input_bytes / 4,
+            "streaming estimate {estimate} still scales with the {input_bytes}-byte stream"
+        );
+        assert!(
+            estimate >= block * 8,
+            "the decoded integer block is undercharged: {estimate} < {}",
+            block * 8
+        );
+        let buffered = estimate_float_wave_export_bytes(
+            &info,
+            input_bytes,
+            0,
+            transform,
+            &CopyOptions::default(),
+        )
+        .unwrap();
+        assert!(buffered > estimate);
     }
 }
