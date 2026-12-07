@@ -33,15 +33,12 @@ fn mp4_and_matroska_stage2_frames_enforce_decode_loudness_and_loudnorm_budgets()
     ] {
         let source = fixture_dir().join(name);
         // Both fixtures are 8000 Hz mono 16-bit PCM with 8 packets of 1000 frames = 8000 frames.
-        // Stage-2 spool for PCM uses float64 (8 bytes/frame):
-        // For 1024 frames, Stage-2 float64 wave export budget is 8192 + 24576 + 96 + 16384 = 49_248 bytes.
-        // For 8000 frames, Stage-2 float64 wave export budget is 64000 + 192000 + 96 + 16384 = 272_480 bytes.
-        // Stage-1 container decode admission is ~60_000 bytes.
-        // With max_controlled_bytes = 120_000:
-        // - Full 8000 frames must be refused by both plan_decode_audio and decode_audio_transformed!
-        // - With max_packets = 1 (1000 frames -> clamped to 1024 frames = 49_248 bytes), both succeed!
+        // Stage 1 container admission is ~60_000 bytes. The streamed Stage 2
+        // charge is bounded by one block, so the long spool fits the original
+        // 120_000-byte budget; only a budget below the fixed working set
+        // refuses before decoding or publishing.
         let decode_tight = CopyOptions {
-            max_controlled_bytes: Some(120_000),
+            max_controlled_bytes: Some(32 * 1024),
             ..Default::default()
         };
         let plan_err =
@@ -49,7 +46,7 @@ fn mp4_and_matroska_stage2_frames_enforce_decode_loudness_and_loudnorm_budgets()
                 .unwrap_err();
         assert!(
             plan_err.contains("controlled memory budget exceeded"),
-            "expected {label} plan_decode_audio refusal for 8000 Stage-2 frames, got: {plan_err}"
+            "expected {label} plan_decode_audio refusal for the fixed Stage-2 working set, got: {plan_err}"
         );
         let out = temp_wav(&format!("{label}-decode"));
         let _ = std::fs::remove_file(&out);
@@ -63,8 +60,19 @@ fn mp4_and_matroska_stage2_frames_enforce_decode_loudness_and_loudnorm_budgets()
         assert!(!out.exists());
         assert!(
             apply_err.contains("controlled memory budget exceeded"),
-            "expected {label} decode_audio_transformed refusal for 8000 Stage-2 frames, got: {apply_err}"
+            "expected {label} decode_audio_transformed refusal for the fixed Stage-2 working set, got: {apply_err}"
         );
+
+        let decode_sufficient = CopyOptions {
+            max_controlled_bytes: Some(120_000),
+            ..Default::default()
+        };
+        plan_decode_audio(
+            &source,
+            &AudioDecodeTransform::default(),
+            &decode_sufficient,
+        )
+        .expect("streamed admission must not charge the whole spool");
 
         let decode_bounded = CopyOptions {
             max_controlled_bytes: Some(120_000),
@@ -218,15 +226,11 @@ fn mp4_and_matroska_mix_and_merge_plans_charge_decoded_input_and_output_buffers(
 fn identity_spool_export_and_g711_mix_plans_enforce_stage2_wave_budget_without_metadata() {
     let g711 = fixture_dir().join("g711-alaw-8k-nometa.wav");
     // g711-alaw-8k-nometa.wav has 20000 frames at 8000 Hz mono and metadata_bytes == 0.
-    // Stage-1 G.711 decoder reserve is 1 * 2048 * 9 + 262_144 = 280_576 bytes.
-    // Stage-2 float32 WAVE export budget for 20000 frames is:
-    // input (80_000) + 3 * output (240_000) + 96 + 16_384 = 336_480 bytes.
-    // With max_controlled_bytes = 300_000:
-    // - Full 20000 frames must be refused by plan_decode_audio, decode_audio_transformed,
-    //   plan_mix_audio_with_controls, and plan_merge_audio_with_controls!
-    // - With max_packets = 1 (2048 frames -> Stage-2 = 49_248 bytes <= 300_000), all succeed!
+    // The streamed Stage-2 charge is bounded by one block, so the long spool is
+    // admitted by the original 300_000-byte budget. A budget below the fixed
+    // G.711 Stage-1/Stage-2 working set still refuses every entry point.
     let tight = CopyOptions {
-        max_controlled_bytes: Some(300_000),
+        max_controlled_bytes: Some(32 * 1024),
         ..Default::default()
     };
     let plan_err =
@@ -257,6 +261,23 @@ fn identity_spool_export_and_g711_mix_plans_enforce_stage2_wave_budget_without_m
         merge_err.contains("controlled memory budget exceeded"),
         "expected G.711 plan_merge_audio_with_controls refusal for Stage-2 spool budget, got: {merge_err}"
     );
+
+    let sufficient = CopyOptions {
+        max_controlled_bytes: Some(300_000),
+        ..Default::default()
+    };
+    plan_decode_audio(&g711, &AudioDecodeTransform::default(), &sufficient)
+        .expect("streamed admission must not charge the whole spool");
+    plan_mix_audio_with_controls(&g711_pair, &mix_opts, &sufficient)
+        .expect("mix admission must fit the decoded buffers");
+    // Merge still holds both decoded inputs plus its two-channel output, so it
+    // keeps a length-dependent charge that needs a larger budget.
+    let merge_sufficient = CopyOptions {
+        max_controlled_bytes: Some(512 * 1024),
+        ..Default::default()
+    };
+    plan_merge_audio_with_controls(&g711_pair, &merge_sufficient)
+        .expect("merge admission must fit its buffered inputs and output");
 
     let bounded = CopyOptions {
         max_controlled_bytes: Some(300_000),

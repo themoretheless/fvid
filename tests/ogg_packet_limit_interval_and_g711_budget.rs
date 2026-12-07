@@ -84,29 +84,40 @@ fn ogg_joint_plan_decode_audio_rejects_interval_past_max_packets_prefix() {
 #[test]
 fn g711_wave_export_and_plan_bound_spool_budget_by_max_packets_and_full_frames() {
     let g711 = fixture_dir().join("g711-alaw-multi-packet.wav");
-    // 16384 frames at 8 kHz mono. With volume=0.5 (non-identity Stage-2 float32 WAVE export),
-    // full stream requires 16384 * 4 * 3 = 196_608 bytes + 65536 = 262_144+ bytes in Stage-2,
-    // whereas max_packets=1 (2048 frames) requires 2048 * 4 * 3 + 65536 = 90_112 bytes
-    // (and open() requires ~274_432 bytes).
-    // If we use 8-channel upmix (`channels: Some(8)`):
-    // - Full 16384 frames -> estimate_float_wave_export_bytes needs > 1.5 MiB!
-    // - 1 packet (2048 frames) -> estimate_float_wave_export_bytes needs ~330 KiB!
+    // 16384 frames at 8 kHz mono, exported as 8-channel float32. The streamed
+    // Stage-2 charge is bounded by one block, so the full source fits the
+    // original 500 KiB budget; a budget below the fixed working set refuses.
     let mut transform = AudioDecodeTransform::default();
     transform.channels = Some(8);
 
-    // 1. Without max_packets, 500 KiB is too small for all 16384 frames of 8-channel output,
-    // so both plan_decode_audio and decode_audio_transformed must reject it!
-    let mut unbounded_packets = CopyOptions::default();
-    unbounded_packets.max_controlled_bytes = Some(500 * 1024);
-    let plan_err = plan_decode_audio(&g711, &transform, &unbounded_packets)
-        .expect_err("plan_decode_audio must reject G.711 8ch export when full frame count exceeds 500 KiB budget");
+    let mut tight = CopyOptions::default();
+    tight.max_controlled_bytes = Some(32 * 1024);
+    let plan_err = plan_decode_audio(&g711, &transform, &tight)
+        .expect_err("plan_decode_audio must reject G.711 8ch export below the fixed working set");
     assert!(
         plan_err.contains("controlled memory budget exceeded"),
         "unexpected error: {plan_err}"
     );
+    let out_wav = std::env::temp_dir().join(format!(
+        "fvid-g711-max-packets-budget-{}.wav",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&out_wav);
+    let apply_err = decode_audio_transformed(&g711, &out_wav, transform, &tight)
+        .expect_err("decode_audio_transformed must reject G.711 8ch export below the fixed working set");
+    assert!(apply_err.contains("controlled memory budget exceeded"));
+    assert!(!out_wav.exists());
 
-    // 2. With max_packets=1 (2048 frames), 500 KiB is plenty for 1 packet of 8-channel output,
-    // so both plan_decode_audio and decode_audio_transformed must succeed!
+    // The full 16384-frame source now fits the original budget: admission does
+    // not scale with the decoded spool length.
+    let mut sufficient = CopyOptions::default();
+    sufficient.max_controlled_bytes = Some(500 * 1024);
+    let plan = plan_decode_audio(&g711, &transform, &sufficient)
+        .expect("streamed admission must not charge the whole spool");
+    assert!(!plan.steps.is_empty());
+
+    // With max_packets=1 (2048 frames), the packet-limited export still yields
+    // exactly one packet of 8-channel output.
     let mut one_packet = CopyOptions::default();
     one_packet.max_packets = Some(1);
     one_packet.max_controlled_bytes = Some(500 * 1024);
@@ -114,10 +125,6 @@ fn g711_wave_export_and_plan_bound_spool_budget_by_max_packets_and_full_frames()
         .expect("plan_decode_audio with max_packets=1 should fit within 500 KiB");
     assert!(!plan.steps.is_empty());
 
-    let out_wav = std::env::temp_dir().join(format!(
-        "fvid-g711-max-packets-budget-{}.wav",
-        std::process::id()
-    ));
     let _ = std::fs::remove_file(&out_wav);
     let stats = decode_audio_transformed(&g711, &out_wav, transform, &one_packet)
         .expect("decode_audio_transformed with max_packets=1 should fit within 500 KiB");

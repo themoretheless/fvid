@@ -67,16 +67,17 @@ fn flac_and_ogg_wave_export_preserve_canonical_info_tags_past_64_custom_entries(
 }
 
 #[test]
-fn ogg_opus_plan_and_export_enforce_actual_prefix_frames_in_spool_budget() {
+fn ogg_opus_plan_and_export_enforce_streamed_spool_admission() {
     let opus = fixture_dir().join("ogg-opus-long-spool.ogg");
     let transform_up = AudioDecodeTransform {
         sample_rate: Some(384_000),
         channels: Some(8),
         ..Default::default()
     };
-    let budget = 5 * 1024 * 1024;
+    // A budget below the fixed block/window/writer working set must refuse
+    // before the spool is decoded or a destination is published.
     let tight = CopyOptions {
-        max_controlled_bytes: Some(budget),
+        max_controlled_bytes: Some(64 * 1024),
         ..Default::default()
     };
     let plan_err = plan_decode_audio(&opus, &transform_up, &tight).unwrap_err();
@@ -93,6 +94,15 @@ fn ogg_opus_plan_and_export_enforce_actual_prefix_frames_in_spool_budget() {
         "unexpected apply error: {apply_err}"
     );
 
+    // The streamed pipeline reads, resamples and writes bounded blocks, so the
+    // long spool no longer scales the admission charge.
+    let budget = 5 * 1024 * 1024;
+    let sufficient = CopyOptions {
+        max_controlled_bytes: Some(budget),
+        ..Default::default()
+    };
+    plan_decode_audio(&opus, &transform_up, &sufficient)
+        .expect("streamed admission must not charge the whole spool");
     let bounded = CopyOptions {
         max_controlled_bytes: Some(budget),
         max_packets: Some(1),
@@ -105,16 +115,15 @@ fn ogg_opus_plan_and_export_enforce_actual_prefix_frames_in_spool_budget() {
 }
 
 #[test]
-fn flac_and_mp3_apply_enforce_actual_prefix_frames_in_spool_budget() {
+fn flac_and_mp3_apply_enforce_streamed_spool_admission() {
     let flac = fixture_dir().join("flac-long-spool.flac");
     let transform_up = AudioDecodeTransform {
         sample_rate: Some(384_000),
         channels: Some(8),
         ..Default::default()
     };
-    let flac_budget = 33 * 1024 * 1024;
     let tight_flac = CopyOptions {
-        max_controlled_bytes: Some(flac_budget),
+        max_controlled_bytes: Some(64 * 1024),
         ..Default::default()
     };
     assert!(
@@ -129,6 +138,17 @@ fn flac_and_mp3_apply_enforce_actual_prefix_frames_in_spool_budget() {
             .unwrap_err()
             .contains("controlled memory budget exceeded")
     );
+    assert!(!out_flac.exists());
+
+    // The streamed spool keeps the long source inside the same budget that a
+    // bounded prefix uses; only the retained block/window/writer set is charged.
+    let flac_budget = 33 * 1024 * 1024;
+    let sufficient_flac = CopyOptions {
+        max_controlled_bytes: Some(flac_budget),
+        ..Default::default()
+    };
+    plan_decode_audio(&flac, &transform_up, &sufficient_flac)
+        .expect("streamed admission must not charge the whole spool");
     let bounded_flac = CopyOptions {
         max_controlled_bytes: Some(flac_budget),
         max_packets: Some(2),
@@ -141,9 +161,8 @@ fn flac_and_mp3_apply_enforce_actual_prefix_frames_in_spool_budget() {
     assert_eq!(flac_stats.sample_frames, 3072);
 
     let mp3 = fixture_dir().join("mp3-long-spool.mp3");
-    let mp3_budget = 2 * 1024 * 1024;
     let tight_mp3 = CopyOptions {
-        max_controlled_bytes: Some(mp3_budget),
+        max_controlled_bytes: Some(64 * 1024),
         ..Default::default()
     };
     assert!(
@@ -158,6 +177,15 @@ fn flac_and_mp3_apply_enforce_actual_prefix_frames_in_spool_budget() {
             .unwrap_err()
             .contains("controlled memory budget exceeded")
     );
+    assert!(!out_mp3.exists());
+
+    let mp3_budget = 2 * 1024 * 1024;
+    let sufficient_mp3 = CopyOptions {
+        max_controlled_bytes: Some(mp3_budget),
+        ..Default::default()
+    };
+    plan_decode_audio(&mp3, &transform_up, &sufficient_mp3)
+        .expect("streamed admission must not charge the whole spool");
     let bounded_mp3 = CopyOptions {
         max_controlled_bytes: Some(mp3_budget),
         max_packets: Some(1),
@@ -170,16 +198,15 @@ fn flac_and_mp3_apply_enforce_actual_prefix_frames_in_spool_budget() {
 }
 
 #[test]
-fn adts_plan_and_apply_enforce_actual_prefix_frames_in_spool_budget() {
+fn adts_plan_and_apply_enforce_streamed_spool_admission() {
     let adts = fixture_dir().join("adts-long-spool.aac");
     let transform = AudioDecodeTransform {
         sample_rate: Some(384_000),
         channels: Some(8),
         ..Default::default()
     };
-    let budget = 20 * 1024 * 1024;
     let tight = CopyOptions {
-        max_controlled_bytes: Some(budget),
+        max_controlled_bytes: Some(64 * 1024),
         ..Default::default()
     };
     assert!(
@@ -196,6 +223,13 @@ fn adts_plan_and_apply_enforce_actual_prefix_frames_in_spool_budget() {
     );
     assert!(!out.exists());
 
+    let budget = 20 * 1024 * 1024;
+    let sufficient = CopyOptions {
+        max_controlled_bytes: Some(budget),
+        ..Default::default()
+    };
+    plan_decode_audio(&adts, &transform, &sufficient)
+        .expect("streamed admission must not charge the whole spool");
     let bounded = CopyOptions {
         max_controlled_bytes: Some(budget),
         max_packets: Some(1),
