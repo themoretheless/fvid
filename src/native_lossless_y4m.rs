@@ -36,12 +36,17 @@ pub(crate) fn classify_eligible(source: &Path) -> Result<Option<bool>> {
     Ok(open_eligible_reader(input, &prefix, read)?.map(|w| w.is_none()))
 }
 fn owned_y4m_header(header: &crate::Header) -> bool {
-    // The owned route requires an explicit frame rate and progressive fields;
-    // interlaced or legacy colours (mpeg2/paldv) stay on the legacy route.
-    header.tokens.iter().any(|t| t.starts_with('F'))
-        && !header.tokens.iter().any(|t| {
-            matches!(t.as_str(), "C420mpeg2" | "C420paldv" | "It" | "Ib" | "Im")
-        })
+    // Interlaced and legacy colours (mpeg2/paldv) stay on the legacy writer;
+    // an omitted frame-rate token keeps its 25:1 default.
+    !header.tokens.iter().any(|t| {
+        matches!(t.as_str(), "C420mpeg2" | "C420paldv" | "It" | "Ib" | "Im")
+    })
+}
+
+fn legacy_y4m_header(header: &crate::Header) -> bool {
+    // Public takeover leaves RGB-style 4:4:4 on the legacy route even though
+    // the owned writer can process it when called directly.
+    owned_y4m_header(header) && !header.tokens.iter().any(|t| t == "C444")
 }
 
 pub(crate) fn open_eligible_reader(
@@ -62,7 +67,7 @@ pub(crate) fn open_eligible_reader(
     let Ok(header) = crate::Header::parse(&line) else {
         return Ok(None);
     };
-    Ok(owned_y4m_header(&header).then_some(None))
+    Ok(legacy_y4m_header(&header).then_some(None))
 }
 fn check(cancel: Option<&CancelFlag>) -> Result<()> {
     if cancel.is_some_and(CancelFlag::is_cancelled) {
