@@ -543,16 +543,22 @@ pub fn transcode_lossless(
     {
         return Err("owned FFV1 export requires .mkv".into());
     }
-    // Source qualification and configuration validation run first, so a
-    // compressed source with an invalid configuration reports its own
-    // diagnostic. Y4M has no configuration to validate, so its existing-
-    // destination preflight stays ahead of transform validation.
-    let mut y4m_prefix = [0u8; 9];
-    let y4m_source = std::fs::File::open(source)
-        .is_ok_and(|mut file| std::io::Read::read_exact(&mut file, &mut y4m_prefix).is_ok())
-        && &y4m_prefix == b"YUV4MPEG2";
-    if y4m_source && destination.symlink_metadata().is_ok() {
-        return Err("output already exists".into());
+    if destination.symlink_metadata().is_ok() {
+        // A missing or non-file source has no configuration diagnostic, so
+        // refuse publication before touching it. A plain Y4M likewise has no
+        // configuration, so its existing-destination preflight stays ahead of
+        // transform validation. Compressed sources are qualified below and may
+        // report their own configuration error first.
+        if !std::fs::metadata(source).is_ok_and(|metadata| metadata.is_file()) {
+            return Err("output already exists".into());
+        }
+        let mut prefix = [0u8; 9];
+        if std::fs::File::open(source)
+            .is_ok_and(|mut file| std::io::Read::read_exact(&mut file, &mut prefix).is_ok())
+            && &prefix == b"YUV4MPEG2"
+        {
+            return Err("output already exists".into());
+        }
     }
     let request = request(&transform)
         .ok_or("owned Y4M lossless export does not yet implement requested transforms")?;

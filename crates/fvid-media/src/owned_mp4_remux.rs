@@ -361,6 +361,13 @@ pub fn remux(
         return Err("controlled memory limit must be positive".into());
     }
     crate::owned_budget::check_rss_budget(options)?;
+    // A missing or non-file source has no MP4 qualification diagnostic; keep
+    // the existing-destination preflight ahead of opening it.
+    if destination.symlink_metadata().is_ok()
+        && !std::fs::metadata(source).is_ok_and(|metadata| metadata.is_file())
+    {
+        return Err("Matroska remux destination already exists".into());
+    }
     let Ok(file) = File::open(source) else {
         return Err("request is not an owned MP4 Matroska remux".into());
     };
