@@ -358,9 +358,6 @@ pub fn remux(
         return Err("controlled memory limit must be positive".into());
     }
     crate::owned_budget::check_rss_budget(options)?;
-    if destination.symlink_metadata().is_ok() {
-        return Err("Matroska remux destination already exists".into());
-    }
     let Ok(file) = File::open(source) else {
         return Err("request is not an owned MP4 Matroska remux".into());
     };
@@ -382,9 +379,6 @@ pub(crate) fn remux_from_file(
         return Err("controlled memory limit must be positive".into());
     }
     crate::owned_budget::check_rss_budget(options)?;
-    if destination.symlink_metadata().is_ok() {
-        return Err("Matroska remux destination already exists".into());
-    }
     let (mut reader, selected, plans) = match qualify_from_file(file, destination, options) {
         Qualification::NotEligible => {
             return Err("request is not an owned MP4 Matroska remux".into())
@@ -392,6 +386,11 @@ pub(crate) fn remux_from_file(
         Qualification::ParseOrResourceFailure(err) => return Err(err),
         Qualification::Qualified(reader, selected, plans) => (reader, selected, plans),
     };
+    // Budget and parse refusals keep their specific errors; the destination is
+    // still never replaced once the source qualifies.
+    if destination.symlink_metadata().is_ok() {
+        return Err("Matroska remux destination already exists".into());
+    }
     let (metadata, text) = metadata(&reader, options);
     validate_selected_prefix_packet_budget(&reader, &selected, &plans, options)?;
     let (tracks, scoped) = track_metadata(options, &selected);
