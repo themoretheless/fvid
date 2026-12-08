@@ -558,6 +558,9 @@ impl AudioStream for AviAudioReader {
         let at = wanted.min(records as u64 - 1) as usize;
         let landed = i64::try_from(origin + at as u64 * frames).unwrap_or(i64::MAX);
         self.packet = at;
+        // The preceding block is presented from its own first frame; keeping
+        // the in-block seek target here would skip frames into that block.
+        self.presentation_floor = landed.max(0) as u64;
         landed
     }
 }
