@@ -1179,6 +1179,10 @@ fn probe_and_probe_as_with_options_enforce_packet_count_and_per_packet_bytes_acr
     let y4m_fixture = root.join("tests/fixtures/playback-errors/subtitle-burn.y4m");
     let mkv_fixture = root.join("tests/fixtures/playback-errors/ffv1-gray-8.mkv");
     let mp4_fixture = root.join("tests/fixtures/playback-errors/avc-intra-420-8bit.mp4");
+    // Packet-work limits count encoded audio packets, not codec headers, so the
+    // one-audio-packet probe fixture below cannot exercise max_packets=1.
+    let multi_packet_ogg =
+        root.join("tests/fixtures/playback-errors/ogg-packet-limit-interval-and-g711-budget/ogg-opus-two-packet.ogg");
 
     // 1. `probe_ogg_with_options` must check `options.max_packet_bytes` against individual Ogg packet
     // lengths rather than the entire Ogg file byte length (`limits.file_bytes`).
@@ -1206,7 +1210,7 @@ fn probe_and_probe_as_with_options_enforce_packet_count_and_per_packet_bytes_acr
     for (path, hint) in [
         (&flac_fixture, "flac"),
         (&mp3_fixture, "mp3"),
-        (&ogg_fixture, "ogg"),
+        (&multi_packet_ogg, "ogg"),
         (&adts_fixture, "aac"),
         (&y4m_fixture, "y4m"),
         (&mkv_fixture, "matroska"),

@@ -288,7 +288,8 @@ fn aac_pcm_progress_covers_all_containers_and_done_follows_publication() {
                 packets: 0,
                 payload_bytes: 0,
                 done: false
-            }
+            },
+            "first progress event for {name}: {events:?}"
         );
         let final_event = events.last().unwrap();
         assert_eq!(final_event.packets, stats.decoded_frames);
