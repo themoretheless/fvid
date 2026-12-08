@@ -1866,6 +1866,9 @@ fn export_pcm_selected(    source: &Path,
     }
     if output_channels != input_channels {
         if !(1..=8).contains(&input_channels) { return Err(invalid("native audio rematrixing supports 1..=8 input channels")); }
+        if unknown_pcm_layout {
+            return Err(invalid("native audio rematrixing requires a supported speaker layout"));
+        }
         if !fvid_media::owned_pcm_channels::rematrix_layout_supported(input_channels, native_mask.unwrap_or(0)) {
             return Err(invalid("native audio rematrixing requires a supported speaker layout"));
         }
