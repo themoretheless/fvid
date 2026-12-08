@@ -35,6 +35,15 @@ pub(crate) fn classify_eligible(source: &Path) -> Result<Option<bool>> {
     input.seek(SeekFrom::Start(0))?;
     Ok(open_eligible_reader(input, &prefix, read)?.map(|w| w.is_none()))
 }
+fn owned_y4m_header(header: &crate::Header) -> bool {
+    // The owned route requires an explicit frame rate and progressive fields;
+    // interlaced or legacy colours (mpeg2/paldv) stay on the legacy route.
+    header.tokens.iter().any(|t| t.starts_with('F'))
+        && !header.tokens.iter().any(|t| {
+            matches!(t.as_str(), "C420mpeg2" | "C420paldv" | "It" | "Ib" | "Im")
+        })
+}
+
 pub(crate) fn open_eligible_reader(
     mut input: BufReader<File>,
     prefix: &[u8; 9],
@@ -53,11 +62,7 @@ pub(crate) fn open_eligible_reader(
     let Ok(header) = crate::Header::parse(&line) else {
         return Ok(None);
     };
-    Ok((!header
-        .tokens
-        .iter()
-        .any(|t| matches!(t.as_str(), "C420mpeg2" | "C420paldv")))
-    .then_some(None))
+    Ok(owned_y4m_header(&header).then_some(None))
 }
 fn check(cancel: Option<&CancelFlag>) -> Result<()> {
     if cancel.is_some_and(CancelFlag::is_cancelled) {
@@ -129,11 +134,7 @@ pub(crate) fn open_lossless_source(
         let Ok(header) = crate::Header::parse(&line) else {
             return Err(invalid("unsupported owned planar lossless source"));
         };
-        if header
-            .tokens
-            .iter()
-            .any(|t| matches!(t.as_str(), "C420mpeg2" | "C420paldv"))
-        {
+        if !owned_y4m_header(&header) {
             return Err(invalid("unsupported owned planar lossless source"));
         }
         return Ok(None);
@@ -157,21 +158,15 @@ pub(crate) fn validate_first_frame_with_webm(
     filters: &PixelFilters,
     processed: bool,
 ) -> Result<Option<crate::container::webm::WebmReader<BufReader<File>>>> {
-    let reader_file = webm
-        .as_ref()
-        .and_then(|r| r.reader_ref().get_ref().try_clone().ok());
+    // Reopen independently: a cloned descriptor shares its offset with the
+    // WebmReader's buffered handle, so seeking the clone corrupts later packet
+    // reads from the reused reader.
     let video_index = webm
         .as_ref()
         .and_then(|r| r.tracks.iter().position(|t| t.kind == 1))
         .unwrap_or(0);
     let mut reader = NativeReader::software(
-        BufReader::new(match reader_file {
-            Some(mut dup) => {
-                dup.seek(std::io::SeekFrom::Start(0))?;
-                dup
-            }
-            None => File::open(source)?,
-        }),
+        BufReader::new(File::open(source)?),
         crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
     )?;
     let first = reader
@@ -291,9 +286,9 @@ pub(crate) fn write_selected_with_webm<W: Write + Seek>(
     step:fvid_media::owned_framestep::FrameStep,
 )->Result<(crate::media_info::LosslessStats,ProgressEvent)> {
     check(cancel)?;
-    let reader_file = webm
-        .as_ref()
-        .and_then(|r| r.reader_ref().get_ref().try_clone().ok());
+    // Reopen independently: a cloned descriptor shares its offset with the
+    // WebmReader's buffered handle, so seeking the clone corrupts later packet
+    // reads from the reused reader.
     let video_index = webm
         .as_ref()
         .and_then(|r| r.tracks.iter().position(|t| t.kind == 1))
@@ -309,13 +304,7 @@ pub(crate) fn write_selected_with_webm<W: Write + Seek>(
         })
         .unwrap_or(0) as u64;
     let mut reader = NativeReader::software(
-        BufReader::new(match reader_file {
-            Some(mut dup) => {
-                dup.seek(std::io::SeekFrom::Start(0))?;
-                dup
-            }
-            None => File::open(source)?,
-        }),
+        BufReader::new(File::open(source)?),
         crate::playback_native::DEFAULT_FRAME_BUDGET_BYTES,
     )?;
     let first = reader
