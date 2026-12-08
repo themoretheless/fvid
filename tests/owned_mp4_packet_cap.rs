@@ -26,6 +26,15 @@ fn global_packet_cap_preserves_dts_prefix_payload_and_plan() {
     let _clean = Clean(folder.clone());
     let source = folder.join("source.mp4");
     std::fs::write(&source, bytes).unwrap();
+    // The public packet-work policy requires at least one packet; a zero cap is
+    // an invalid control, not an empty export.
+    let zero = fvid_media::CopyOptions {
+        max_packets: Some(0),
+        ..Default::default()
+    };
+    assert!(fvid_media::plan_remux(&source, &zero).is_err());
+    assert!(fvid_media::remux(&source, &folder.join("zero.mkv"), &zero).is_err());
+    assert!(!folder.join("zero.mkv").exists());
     let all = expected;
     for (case, requested) in [vec![], vec![0], vec![1], vec![1, 0]]
         .into_iter()
@@ -41,7 +50,7 @@ fn global_packet_cap_preserves_dts_prefix_payload_and_plan() {
             .copied()
             .filter(|(_, track, _)| selected.contains(track))
             .collect();
-        for limit in [0, 1, 3, expected.len() as u64 + 1] {
+        for limit in [1, 3, expected.len() as u64 + 1] {
             let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
             let seen = events.clone();
             let options = fvid_media::CopyOptions {

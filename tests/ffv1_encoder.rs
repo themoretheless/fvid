@@ -773,7 +773,12 @@ fn lossless_packet_count_limit_rejects_before_reading_extra_frame_payload() {
         let result =
             fvid_media::transcode_lossless(&source, &destination, Default::default(), &options);
         if limit < 2 {
-            assert!(result.unwrap_err().contains("packet count exceeds limit"));
+            let error = result.unwrap_err();
+            if limit == 0 {
+                assert!(error.contains("packet work limit requires at least one packet"), "{error}");
+            } else {
+                assert!(error.contains("packet count exceeds limit"), "{error}");
+            }
             assert!(!destination.exists());
         } else {
             assert_eq!(result.unwrap().video_frames, 2);
