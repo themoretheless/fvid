@@ -893,28 +893,48 @@ fn export_y4m_sources_with_options(
     fvid_media::owned_budget::check_rss_budget(options).map_err(|e| invalid(&e))?;
     let max_packets = options.max_packets;
     let mut cached_layouts = Vec::with_capacity(if sources.len() > 1 { sources.len() } else { 0 });
+    // Validate sources in order and stop once the global packet budget is
+    // exhausted: later segments are never read by the export loop, so a
+    // zero-frame or oversized tail segment must not fail the request.
+    let mut remaining_pre = max_packets;
+    let mut active_sources = 0usize;
     for source in sources {
+        // The first source is always validated so contradictory budgets report
+        // the byte-limit diagnostic; later segments are only validated while the
+        // packet budget still reaches them.
+        if active_sources > 0 && remaining_pre == Some(0) {
+            break;
+        }
         if options.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
             return Err(invalid("media operation cancelled"));
         }
         fvid_media::owned_budget::check_rss_budget(options).map_err(|e| invalid(&e))?;
-        let (layout, _) = PacketBudgetRequest::new(source, options)
+        let (layout, upper_bound) = PacketBudgetRequest::new(source, options)
             .geometry(geometry)
             .filters(filters)
             .interval(interval, relative_interval)
-            .max_packets(max_packets)
+            .max_packets(remaining_pre)
             .validate_with_layout()?;
         if sources.len() > 1
             && let Some(layout) = layout
         {
             cached_layouts.push(layout);
         }
+        active_sources += 1;
+        if let Some(rem) = remaining_pre {
+            if let Some(segment) = upper_bound {
+                remaining_pre = Some(rem.saturating_sub(segment.min(rem)));
+            } else {
+                remaining_pre = None;
+            }
+        }
     }
+    let active_len = active_sources.max(1);
     if sources.len() > 1 {
-        if geometry.is_identity() && filters.is_empty() && cached_layouts.len() == sources.len() {
+        if geometry.is_identity() && filters.is_empty() && cached_layouts.len() == active_len {
             validate_y4m_concat_compatibility_from_layouts(&cached_layouts)?;
         } else {
-            validate_y4m_concat_compatibility_with_options(sources, options)?;
+            validate_y4m_concat_compatibility_with_options(&sources[..active_len], options)?;
         }
     }
     let directory = destination
