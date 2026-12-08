@@ -42,24 +42,6 @@ fn differs(got: &[u8], wanted: &[u8]) -> String {
     }
 }
 
-/// The temporary a spool of the item named `name` is keeping, while it is open:
-/// the window it holds is what a seek has to pay for, and only the file itself
-/// says how much that is.
-fn temporary_of(name: &str) -> Option<PathBuf> {
-    let wanted = format!("{name}bin");
-    fs::read_dir(std::env::temp_dir())
-        .ok()?
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .find(|path| match path.file_name() {
-            Some(file) => {
-                let file = file.to_string_lossy();
-                file.contains("fvid-spool") && file.contains(&wanted)
-            }
-            None => false,
-        })
-}
-
 #[test]
 fn the_spool_serves_the_same_bytes_as_the_file_it_copies() {
     let path = item("whole", 12 << 20);
@@ -114,22 +96,14 @@ fn a_forward_seek_costs_a_window_rather_than_the_item_behind_it() {
         differs(&got, &wanted[jump..jump + (3 << 20)])
     );
     // The 48 MiB the reader skipped are nobody's business: chasing them would
-    // copy, and pay network for, the whole item to reach one byte of it.
-    let spool = temporary_of("follow").expect("a spool file for the item");
-    // How much disk a spool costs is a block-count question, and blocks are a
-    // POSIX idea: Windows metadata answers a file's length, which the ring is
-    // whatever its size, so it cannot say how many bytes landed in it.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let blocks = fs::metadata(&spool).unwrap().blocks() * 512;
-        assert!(
-            blocks < (6 << 20),
-            "the spool holds {blocks} bytes of the 64 MiB item after a jump to {jump}"
-        );
-    }
-    #[cfg(not(unix))]
-    let _ = spool;
+    // copy, and pay network for, the whole item to reach one byte of it. Unix
+    // spools unlink their temporary as soon as it is open, so the retained
+    // window is read from the handle rather than from a path.
+    let copied = source.handle().copied();
+    assert!(
+        copied < (6 << 20),
+        "the spool retained {copied} bytes of the 64 MiB item after a jump to {jump}"
+    );
     drop(source);
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
@@ -262,6 +236,12 @@ fn dropping_the_spool_takes_its_temporary_with_it() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.contains("droppedbin"))
         .collect();
+    #[cfg(unix)]
+    assert!(
+        mine.is_empty(),
+        "unix spools unlink their temporary as soon as it is open: {mine:?}"
+    );
+    #[cfg(not(unix))]
     assert!(!mine.is_empty(), "no spool file was left to find");
     drop(spool);
     let left: Vec<_> = fs::read_dir(&directory)
