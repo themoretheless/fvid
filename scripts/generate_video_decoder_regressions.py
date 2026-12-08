@@ -238,6 +238,9 @@ def generate(dest: pathlib.Path) -> dict[str, bytes]:
     files = {
         "ffv1_v3_two_quant_sets.cfg": build_ffv1_v3_config(),
         "ffv1_v3_keyframe_set0.pkt": build_ffv1_v3_slice_packet(True, 0, [0, 0, 0, 10]),
+        # Encoded against the legacy initial-state assumption. FFmpeg-compatible
+        # decoders zero a grown non-keyframe bank, so this packet decodes to
+        # [1, 2, 2, 3]; `video_decoder_regressions` pins that behavior.
         "ffv1_v3_inter_grow_set1.pkt": build_ffv1_v3_slice_packet(False, 1, [0, 0, 0, 42]),
         "av1_grain_420_cb1_cr0.bin": build_av1_grain_cb_nonzero_cr_zero(),
     }
