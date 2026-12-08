@@ -1809,6 +1809,12 @@ fn export_pcm_selected(    source: &Path,
     } else {
         (None, None, Some(crate::container::adts::StreamReader::open_with_packet_limit(input, max_packet_bytes.unwrap_or(usize::MAX))?),None)
     };
+    // ADTS negotiation probes the selected prefix and counts those packets, so
+    // the initial zero progress sample must precede it.
+    if adts.is_some() {
+        control.emit(false);
+        control.check()?;
+    }
     let adts = if let Some(reader) = adts {
         if selected.is_some_and(|index| index != 0) { return Err(invalid("ADTS has only stream 0")); }
         Some(crate::native_media::negotiate_adts_aac_reader(reader, interval, &mut control)?)
