@@ -910,10 +910,10 @@ pub fn decode_matroska_audio_reader_generic<
             let rate = i128::from(rate);
             let projected =
                 i128::from(sample_epoch.unwrap()) * rate + i128::from(coded_samples) * unit;
-            // Opus decoders present packets contiguously from the first packet,
-            // so a positive container start offset is not leading silence. Other
-            // exact-clock codecs keep the container's explicit start.
-            let projected = if track.codec == "A_OPUS" {
+            // Opus streams with a codec delay place the first packet relative to
+            // that delay; a positive container start offset there is not leading
+            // silence. Streams without a delay keep their explicit start.
+            let projected = if track.codec == "A_OPUS" && track.codec_delay_ns > 0 {
                 let base = *first_projected.get_or_insert(projected);
                 projected - base
             } else {
@@ -931,14 +931,9 @@ pub fn decode_matroska_audio_reader_generic<
         };
         // Once coded audio timing has been resolved, explicit trims and gaps
         // are exact sample windows, even when smaller than a container tick.
-        // Opus blocks carry millisecond timecodes, so a 20 ms frame can land one
-        // tick late. Treat a sub-tick gap as quantization rather than silence;
-        // other exact-clock codecs keep sub-tick trims exact.
-        let precision = if exact_clock && track.codec != "A_OPUS" {
-            0
-        } else {
-            (u128::from(reader.timestamp_scale_ns()) * u128::from(rate) / 1_000_000_000) as u64
-        };
+        let tick_samples =
+            (u128::from(reader.timestamp_scale_ns()) * u128::from(rate) / 1_000_000_000) as u64;
+        let precision = if exact_clock { 0 } else { tick_samples };
         let padding = trim_samples(packet.discard_padding_ns.unsigned_abs())?;
         if padding > frames {
             return Err(invalid("Matroska discard padding exceeds audio packet"));
@@ -989,7 +984,14 @@ pub fn decode_matroska_audio_reader_generic<
         if audible_start < position && position - audible_start > precision {
             return Err(invalid("overlapping presented Matroska audio intervals"));
         }
-        if audible_start > position && audible_start - position > precision {
+        // A codec-delayed Opus stream can round one 20 ms block into the next
+        // container tick. Only that exact one-tick shift is quantization; real
+        // sub-tick gaps (and streams without a codec delay) stay silent.
+        let opus_quantized_gap = track.codec == "A_OPUS"
+            && track.codec_delay_ns > 0
+            && audible_start > position
+            && audible_start - position == tick_samples;
+        if audible_start > position && audible_start - position > precision && !opus_quantized_gap {
             // A gap is silence in the presentation timeline, not a request to
             // concatenate subsequent sample bytes earlier than their timestamp.
             let gap_begin = from.max(position);
