@@ -565,7 +565,7 @@ pub(crate) fn try_export(
     {
         return Err("Matroska metadata working set exceeds controlled memory budget".into());
     }
-    let private = Directory::new()?;
+    let private = Directory::new(source)?;
     let video_path = private.0.join("video.mkv");
     let mut stage = options.clone();
     stage.max_controlled_bytes = options

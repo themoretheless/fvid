@@ -36,11 +36,22 @@ fn cancelled_complex_window_removes_private_pcm_and_final_output() {
     assert!(error.contains("cancelled"), "{error}");
     assert!(!output.exists());
     let prefix = format!("fvid-video-companions-{}-", std::process::id());
+    let label: String = source
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(24)
+        .collect();
     assert!(
         !std::fs::read_dir(std::env::temp_dir())
             .unwrap()
             .filter_map(Result::ok)
-            .any(|e| e.file_name().to_string_lossy().starts_with(&prefix)),
+            .any(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with(&prefix) && name.contains(&label)
+            }),
         "cancelled operation leaked PCM staging files"
     );
 }
