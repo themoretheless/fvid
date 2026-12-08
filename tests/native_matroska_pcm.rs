@@ -430,9 +430,36 @@ fn synthetic_pcm32_and_float64_export_retains_precision_through_shared_timeline(
         .unwrap();
         fvid_media::decode_audio_transformed(&source, &direct, transform, &Default::default())
             .unwrap();
+        // The Matroska source keeps its language, which the WAVE writer records
+        // as INFO/ILNG; precision is asserted on the format and PCM payload.
+        let direct_bytes = std::fs::read(&direct).unwrap();
+        let reference_bytes = std::fs::read(&reference).unwrap();
+        let mut direct_cursor = std::io::Cursor::new(&direct_bytes);
+        let mut reference_cursor = std::io::Cursor::new(&reference_bytes);
+        let direct_info =
+            fvid_media::owned_wave_inspect::inspect(&mut direct_cursor, None).unwrap();
+        let reference_info =
+            fvid_media::owned_wave_inspect::inspect(&mut reference_cursor, None).unwrap();
         assert_eq!(
-            std::fs::read(direct).unwrap(),
-            std::fs::read(reference).unwrap(),
+            (
+                direct_info.sample_rate,
+                direct_info.channels,
+                direct_info.bits_per_sample,
+                direct_info.float
+            ),
+            (
+                reference_info.sample_rate,
+                reference_info.channels,
+                reference_info.bits_per_sample,
+                reference_info.float
+            ),
+            "{name}: full f64 DSP pipeline format differs from exact WAVE source"
+        );
+        assert_eq!(
+            &direct_bytes[direct_info.data_offset as usize..]
+                [..direct_info.data_bytes as usize],
+            &reference_bytes[reference_info.data_offset as usize..]
+                [..reference_info.data_bytes as usize],
             "{name}: full f64 DSP pipeline differs from exact WAVE source"
         );
         let trimmed = dir.0.join(format!("{name}-trim.wav"));
