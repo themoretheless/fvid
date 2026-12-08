@@ -991,7 +991,6 @@ fn public_lossless_metadata_edits_are_ordered_and_never_drop_unknown_keys() {
         .join("tests/fixtures/playback-errors/y4m-aspect-full-10.y4m");
     let output = directory.join("tags.mkv");
     let options = fvid_media::CopyOptions {
-        metadata_delete: vec!["title".into()],
         metadata_set: vec![
             ("TITLE".into(), "first".into()),
             ("title".into(), "Последний 🎬".into()),
@@ -1015,6 +1014,25 @@ fn public_lossless_metadata_edits_are_ordered_and_never_drop_unknown_keys() {
     assert!(reader.tags.artist.is_empty());
     assert_eq!(reader.tags.track, "3/12");
     assert_eq!(reader.tags.album_artist, "Album artist");
+    let deleted = directory.join("deleted.mkv");
+    fvid_media::owned_lossless::transcode_lossless(
+        &source,
+        &deleted,
+        Default::default(),
+        &fvid_media::CopyOptions {
+            metadata_set: vec![("title".into(), "DeletedTitle".into())],
+            metadata_delete: vec!["TITLE".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut deleted_reader = fvid::container::webm::WebmReader::open(
+        Cursor::new(std::fs::read(&deleted).unwrap()),
+        Default::default(),
+    )
+    .unwrap();
+    deleted_reader.scan_all().unwrap();
+    assert_eq!(deleted_reader.tags.title, "");
     let custom = directory.join("custom.mkv");
     fvid_media::owned_lossless::transcode_lossless(&source, &custom, Default::default(),
         &fvid_media::CopyOptions { metadata_set: vec![("unknown".into(), "keep me".into())], ..Default::default() }).unwrap();
