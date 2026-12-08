@@ -138,6 +138,17 @@ pub(crate) fn metadata(o: &CopyOptions) -> Result<crate::owned_matroska::FileMet
         return Err("at most 64 container metadata mutations".into());
     }
     let mut file = crate::owned_matroska::FileMetadata::default();
+    // Deletes apply before ordered assignments, so a later set of the same key
+    // (in any case) survives.
+    for key in &o.metadata_delete {
+        if key.contains('\0') { return Err("NUL in container metadata".into()); }
+        if !crate::owned_file_tags::FileTags::supports_key(key)
+            && (key.is_empty() || key.len() > 128)
+        {
+            return Err("invalid container metadata key".into());
+        }
+        file.tags.set(key, "");
+    }
     for (key, value) in &o.metadata_set {
         if key.contains('\0') || value.contains('\0') {
             return Err("NUL in container metadata".into());
@@ -149,15 +160,6 @@ pub(crate) fn metadata(o: &CopyOptions) -> Result<crate::owned_matroska::FileMet
         }
         // Nonstandard text tags are written alongside these standard fields.
         file.tags.set(key, value);
-    }
-    for key in &o.metadata_delete {
-        if key.contains('\0') { return Err("NUL in container metadata".into()); }
-        if !crate::owned_file_tags::FileTags::supports_key(key)
-            && (key.is_empty() || key.len() > 128)
-        {
-            return Err("invalid container metadata key".into());
-        }
-        file.tags.set(key, "");
     }
     Ok(file)
 }
@@ -198,14 +200,14 @@ pub(crate) fn estimate_matroska_metadata_working_bytes(
 pub(crate) fn options_matroska_metadata_working_bytes(o: &CopyOptions) -> Result<usize, String> {
     let file = metadata(o)?;
     let mut text_tags = std::collections::BTreeMap::new();
+    for key in &o.metadata_delete {
+        text_tags.retain(|name: &String, _| !name.eq_ignore_ascii_case(key));
+    }
     for (key, value) in &o.metadata_set {
         text_tags.retain(|name: &String, _| !name.eq_ignore_ascii_case(key));
         if !crate::owned_file_tags::FileTags::supports_key(key) && !value.is_empty() {
             text_tags.insert(key.to_ascii_uppercase(), value.clone());
         }
-    }
-    for key in &o.metadata_delete {
-        text_tags.retain(|name: &String, _| !name.eq_ignore_ascii_case(key));
     }
     let mut description = crate::owned_matroska::VideoTrackDescription {
         name: String::new(),
@@ -361,15 +363,15 @@ pub(crate) fn check_source_matroska_metadata_budget(
             && !k.contains('\0')
             && !v.contains('\0')
     });
+    for key in &options.metadata_delete {
+        file.tags.set(key, "");
+        text_tags.retain(|name, _| !name.eq_ignore_ascii_case(key));
+    }
     for (key, value) in &options.metadata_set {
         text_tags.retain(|name, _| !name.eq_ignore_ascii_case(key));
         if !file.tags.set(key, value) && !value.is_empty() {
             text_tags.insert(key.to_ascii_uppercase(), value.clone());
         }
-    }
-    for key in &options.metadata_delete {
-        file.tags.set(key, "");
-        text_tags.retain(|name, _| !name.eq_ignore_ascii_case(key));
     }
     let meta_working_bytes = estimate_matroska_metadata_working_bytes(
         &file,
@@ -541,7 +543,15 @@ pub fn transcode_lossless(
     {
         return Err("owned FFV1 export requires .mkv".into());
     }
-    if destination.symlink_metadata().is_ok() {
+    // Source qualification and configuration validation run first, so a
+    // compressed source with an invalid configuration reports its own
+    // diagnostic. Y4M has no configuration to validate, so its existing-
+    // destination preflight stays ahead of transform validation.
+    let mut y4m_prefix = [0u8; 9];
+    let y4m_source = std::fs::File::open(source)
+        .is_ok_and(|mut file| std::io::Read::read_exact(&mut file, &mut y4m_prefix).is_ok())
+        && &y4m_prefix == b"YUV4MPEG2";
+    if y4m_source && destination.symlink_metadata().is_ok() {
         return Err("output already exists".into());
     }
     let request = request(&transform)

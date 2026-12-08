@@ -594,15 +594,17 @@ pub(crate) fn try_export(
     t: &LosslessTransform,
     o: &CopyOptions,
 ) -> Result<Option<LosslessStats>> {
+    let Some(mut input) = qualify(source, t, o)? else {
+        return Ok(None);
+    };
+    // Source validation reports its own diagnostic before the destination
+    // refusal; publication still never replaces an existing file.
     if destination.extension().and_then(|s| s.to_str()) != Some("mkv") {
         return Err("lossless export requires FFV1 in .mkv".into());
     }
     if destination.symlink_metadata().is_ok() {
         return Err("output already exists".into());
     }
-    let Some(mut input) = qualify(source, t, o)? else {
-        return Ok(None);
-    };
     let request = crate::owned_lossless::request(t).unwrap();
     if matches!(
         crate::owned_video_decode::decode_webm(source, &request, None, Some(o)),
@@ -610,7 +612,7 @@ pub(crate) fn try_export(
     ) {
         return Ok(None);
     }
-    let mut private = crate::owned_video_temporary::Directory::new()?;
+    let mut private = crate::owned_video_temporary::Directory::new(source)?;
     let video_path = private.0.join("video.mkv");
     let mut stage = o.clone();
     stage.progress = None;
