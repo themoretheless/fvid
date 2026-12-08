@@ -812,6 +812,7 @@ pub fn decode_matroska_audio_reader_generic<
     // Coded audio timestamp quantization applies to the full coded window, before
     // signed padding. Audible position must not be used as that clock.
     let mut sample_epoch: Option<i64> = None;
+    let mut first_projected: Option<i128> = None;
     let mut coded_samples = 0u64;
     let mut sample_epoch_grid = None;
     let mut stats = AudioDecodeStats {
@@ -909,6 +910,15 @@ pub fn decode_matroska_audio_reader_generic<
             let rate = i128::from(rate);
             let projected =
                 i128::from(sample_epoch.unwrap()) * rate + i128::from(coded_samples) * unit;
+            // Opus decoders present packets contiguously from the first packet,
+            // so a positive container start offset is not leading silence. Other
+            // exact-clock codecs keep the container's explicit start.
+            let projected = if track.codec == "A_OPUS" {
+                let base = *first_projected.get_or_insert(projected);
+                projected - base
+            } else {
+                projected
+            };
             coded_samples = coded_samples
                 .checked_add(frames)
                 .ok_or_else(|| invalid("audio coded sample clock overflow"))?;
@@ -921,7 +931,10 @@ pub fn decode_matroska_audio_reader_generic<
         };
         // Once coded audio timing has been resolved, explicit trims and gaps
         // are exact sample windows, even when smaller than a container tick.
-        let precision = if exact_clock {
+        // Opus blocks carry millisecond timecodes, so a 20 ms frame can land one
+        // tick late. Treat a sub-tick gap as quantization rather than silence;
+        // other exact-clock codecs keep sub-tick trims exact.
+        let precision = if exact_clock && track.codec != "A_OPUS" {
             0
         } else {
             (u128::from(reader.timestamp_scale_ns()) * u128::from(rate) / 1_000_000_000) as u64
