@@ -99,6 +99,13 @@ impl Draw {
         for expr in &out.expressions {
             expr.evaluate(&vars)?;
         }
+        // Constant negative thickness is invalid regardless of the frame size.
+        // Expression thicknesses that depend on frame variables are checked
+        // again in `region` once those variables are known.
+        let thickness = out.expressions[4].evaluate(&vars)?;
+        if thickness.is_finite() && thickness < 0.0 {
+            return Err("drawing thickness must not be negative".into());
+        }
         Ok(out)
     }
     fn variables(w: usize, h: usize, sub: [usize; 2], sar: f64) -> [(&'static str, f64); 14] {
